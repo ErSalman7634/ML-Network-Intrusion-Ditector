@@ -74,10 +74,12 @@ def load_captures(data_dir: Path) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
 
 
 def split_captures(X: pd.DataFrame, y: pd.Series, groups: pd.Series,
-                   require_independent: bool = False):
+                   require_independent: bool = False, holdout_file: str | None = None):
     unique_files = sorted(groups.unique())
     if len(unique_files) >= 2:
-        holdout = unique_files[-1]
+        holdout = holdout_file or unique_files[-1]
+        if holdout not in unique_files:
+            raise ValueError(f"Requested holdout file {holdout!r} was not loaded.")
         train_mask = groups.ne(holdout)
         test_mask = groups.eq(holdout)
         X_train, X_test = X.loc[train_mask], X.loc[test_mask]
@@ -98,10 +100,12 @@ def split_captures(X: pd.DataFrame, y: pd.Series, groups: pd.Series,
     return X_train, X_test, y_train, y_test, "WARNING: row split within one capture (not independent)"
 
 
-def evaluate(data_dir: Path, require_independent: bool = False) -> dict:
+def evaluate(data_dir: Path, require_independent: bool = False,
+             holdout_file: str | None = None) -> dict:
     X, y, groups = load_captures(data_dir)
     X_train, X_test, y_train, y_test, split_description = split_captures(
-        X, y, groups, require_independent=require_independent
+        X, y, groups, require_independent=require_independent,
+        holdout_file=holdout_file,
     )
     # Fit imputation only on training data; no statistics leak from the holdout.
     model = Pipeline([
@@ -137,8 +141,11 @@ def main():
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--require-independent", action="store_true",
                         help="Fail unless the test capture file is separate from training.")
+    parser.add_argument("--holdout-file", type=str, default=None,
+                        help="Exact capture filename to hold out; defaults to the last sorted filename.")
     args = parser.parse_args()
-    result = evaluate(args.data_dir, require_independent=args.require_independent)
+    result = evaluate(args.data_dir, require_independent=args.require_independent,
+                      holdout_file=args.holdout_file)
     print("\nEvaluation split:", result["split"])
     print(f"Train rows: {result['train_rows']:,} | Test rows: {result['test_rows']:,}")
     for key in ["accuracy", "precision", "recall", "f1", "roc_auc"]:
