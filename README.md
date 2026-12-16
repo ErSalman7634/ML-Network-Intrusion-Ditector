@@ -108,6 +108,23 @@ The script prints:
 
 **No fixed accuracy is claimed here.** Metrics depend on the dataset files and execution environment. Run the experiment and report the actual output.
 
+
+## Latest independent benchmark run
+
+A GitHub Actions run downloaded public CIC-IDS2017 capture CSVs and held out the entire Friday DDoS capture file. It used 200,000 training rows from the Tuesday/Wednesday captures and 100,000 test rows from the held-out Friday capture. The decision threshold was selected on a validation split from training data only.
+
+| Metric | Held-out result |
+|---|---:|
+| Accuracy | 79.22% |
+| Attack precision | 99.93% |
+| Attack recall | 63.34% |
+| Attack F1 | 77.53% |
+| ROC-AUC | 99.70% |
+
+Interpretation: false positives were rare, but the model missed about 36.7% of attack rows in this benchmark. High ROC-AUC does not erase that recall limitation. The result is specific to this sampled CIC-IDS2017 split, not proof of performance on a modern live network.
+
+[Open the independent evaluation run](https://github.com/ErSalman7634/ML-Network-Intrusion-Ditector/actions/runs/49895025555).
+
 ## Important limitations and future improvements
 
 - CIC-IDS2017 is a benchmark dataset from 2017; its traffic may not represent modern networks.
