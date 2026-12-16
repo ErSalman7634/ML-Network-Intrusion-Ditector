@@ -84,7 +84,7 @@ python -m pip install -r requirements.txt
 From the repository root, run:
 
 ```bash
-python ML_Network_Intrusion_Detector.py
+python ML_Network_Intrusion_Detector.py --data-dir data --require-independent
 ```
 
 Or open the notebook:
@@ -93,7 +93,7 @@ Or open the notebook:
 jupyter notebook ML_Network_Intrusion_Detector.ipynb
 ```
 
-The script loads CSV files from `data/`, combines them, converts usable feature columns to numeric values, removes identifier-like fields, handles missing/infinite values, and samples at most 150,000 rows for manageable training.
+The script loads CIC-IDS2017 CSV capture files from `data/`, cleans numeric flow features, and samples at most 100,000 rows per capture file for manageable training. Median imputation is fitted only on the training partition.
 
 ## Evaluation
 
