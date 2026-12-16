@@ -89,9 +89,6 @@ def main():
     print("Class counts (0=Benign, 1=Attack):")
     print(y.value_counts().rename(index={0: "Benign", 1: "Attack"}))
 
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.20, random_state=RANDOM_STATE, stratify=y
-    )
     model = RandomForestClassifier(
         n_estimators=150, class_weight="balanced_subsample",
         random_state=RANDOM_STATE, n_jobs=-1, min_samples_leaf=2
