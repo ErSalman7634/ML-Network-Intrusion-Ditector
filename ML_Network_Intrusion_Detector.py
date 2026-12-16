@@ -16,7 +16,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import (
     accuracy_score, classification_report, confusion_matrix, f1_score,
-    precision_score, recall_score, roc_auc_score,
+    precision_score, recall_score, roc_auc_score, precision_recall_curve,
 )
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
@@ -25,7 +25,7 @@ RANDOM_STATE = 42
 MAX_ROWS_PER_FILE = 100_000
 DROP_NAMES = {
     "flow id", "source ip", "destination ip", "timestamp",
-    "src ip", "dst ip", "source port", "destination port",
+    "src ip", "dst ip",
 }
 
 
@@ -107,23 +107,41 @@ def evaluate(data_dir: Path, require_independent: bool = False,
         X, y, groups, require_independent=require_independent,
         holdout_file=holdout_file,
     )
-    # Fit imputation only on training data; no statistics leak from the holdout.
-    model = Pipeline([
-        ("imputer", SimpleImputer(strategy="median", keep_empty_features=False)),
-        ("classifier", RandomForestClassifier(
-            n_estimators=150, class_weight="balanced_subsample",
-            random_state=RANDOM_STATE, n_jobs=-1, min_samples_leaf=2,
-        )),
-    ])
+    # Tune the decision threshold on an internal validation split of training data only.
+    # The independent capture-file holdout is never used to select this threshold.
+    X_fit, X_valid, y_fit, y_valid = train_test_split(
+        X_train, y_train, test_size=0.20, random_state=RANDOM_STATE, stratify=y_train
+    )
+    def build_model():
+        return Pipeline([
+            ("imputer", SimpleImputer(strategy="median", keep_empty_features=False)),
+            ("classifier", RandomForestClassifier(
+                n_estimators=150, class_weight="balanced_subsample",
+                random_state=RANDOM_STATE, n_jobs=-1, min_samples_leaf=2,
+            )),
+        ])
+    threshold_model = build_model()
+    threshold_model.fit(X_fit, y_fit)
+    validation_scores = threshold_model.predict_proba(X_valid)[:, 1]
+    precision_curve, recall_curve, thresholds = precision_recall_curve(y_valid, validation_scores)
+    f1_curve = 2 * precision_curve[:-1] * recall_curve[:-1] / (
+        precision_curve[:-1] + recall_curve[:-1] + 1e-12
+    )
+    best_index = int(np.nanargmax(f1_curve))
+    decision_threshold = float(thresholds[best_index])
+
+    # Refit preprocessing and classifier on the complete training partition.
+    model = build_model()
     model.fit(X_train, y_train)
-    predictions = model.predict(X_test)
     probabilities = model.predict_proba(X_test)[:, 1]
+    predictions = (probabilities >= decision_threshold).astype("int8")
     metrics = {
         "accuracy": accuracy_score(y_test, predictions),
         "precision": precision_score(y_test, predictions, zero_division=0),
         "recall": recall_score(y_test, predictions, zero_division=0),
         "f1": f1_score(y_test, predictions, zero_division=0),
         "roc_auc": roc_auc_score(y_test, probabilities) if y_test.nunique() == 2 else float("nan"),
+        "decision_threshold": decision_threshold,
         "confusion_matrix": confusion_matrix(y_test, predictions, labels=[0, 1]).tolist(),
         "report": classification_report(
             y_test, predictions, labels=[0, 1], target_names=["Benign", "Attack"],
@@ -148,7 +166,7 @@ def main():
                       holdout_file=args.holdout_file)
     print("\nEvaluation split:", result["split"])
     print(f"Train rows: {result['train_rows']:,} | Test rows: {result['test_rows']:,}")
-    for key in ["accuracy", "precision", "recall", "f1", "roc_auc"]:
+    for key in ["accuracy", "precision", "recall", "f1", "roc_auc", "decision_threshold"]:
         print(f"{key.upper()}: {result[key]:.4f}")
     print("\nClassification report:\n", result["report"])
     print("Confusion matrix (rows=actual, columns=predicted):")
