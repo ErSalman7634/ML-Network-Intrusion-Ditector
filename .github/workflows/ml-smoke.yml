@@ -1,0 +1,22 @@
+name: ML detector smoke test
+
+on:
+  push:
+    branches: [main, debug-priorities-2-3-4-2026-12]
+  pull_request:
+    branches: [main]
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install runtime dependencies
+        run: python -m pip install --upgrade pip numpy pandas scikit-learn
+      - name: Check Python syntax
+        run: python -m py_compile ML_Network_Intrusion_Detector.py
+      - name: Run model with generated two-class test CSV
+        run: python tests/smoke_ml.py
