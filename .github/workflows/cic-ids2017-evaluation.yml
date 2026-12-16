@@ -6,6 +6,7 @@ on:
     paths:
       - "ML_Network_Intrusion_Detector.py"
       - "tests/**"
+      - "README.md"
       - ".github/workflows/cic-ids2017-evaluation.yml"
 
 permissions:
