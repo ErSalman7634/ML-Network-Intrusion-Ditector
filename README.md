@@ -1,62 +1,123 @@
 # ML Network Intrusion Detector
 
-## Project description
-This educational cybersecurity project trains a Scikit-learn Random Forest classifier to categorize labeled network-flow records as **Benign (0)** or **Attack (1)**. It demonstrates data preparation, model training, evaluation, and feature-importance analysis.
+An educational cybersecurity and machine-learning project that classifies network-flow records as **Benign (0)** or **Attack (1)** using a Scikit-learn Random Forest classifier.
 
-**Important:** This is an offline learning prototype, not a live network-monitoring product or a guarantee of protection.
+> **Scope:** This is an offline learning prototype. It does not capture live packets, monitor a live network, or block attacks. It is not a production security product.
 
-## Dataset
-- **Dataset:** CIC-IDS2017, published by the Canadian Institute for Cybersecurity.
-- **Official dataset page:** https://www.unb.ca/cic/datasets/ids-2017.html
-- Download the machine-learning CSV files (for example, `MachineLearningCSV.zip`) and extract the CSV files into a folder named `data` beside the notebook or Python script.
-- Review the dataset page and cite the dataset's associated research paper in academic submissions.
+## Project overview
 
-## Technologies used
-- Python
+The project uses labelled network-flow data from the **CIC-IDS2017** dataset. It demonstrates data loading, preprocessing, binary classification, and evaluation with standard classification metrics.
+
+## Technology stack
+
+- Python 3.10+
 - Pandas and NumPy
-- Scikit-learn (Random Forest, train/test split, evaluation metrics)
-- Matplotlib and Seaborn
+- Scikit-learn
 - Jupyter Notebook
+- Matplotlib and Seaborn (for notebook visualisation)
 
-## Files
-- `ML_Network_Intrusion_Detector.ipynb` — notebook implementation and visual evaluation.
-- `ML_Network_Intrusion_Detector.py` — script version of the core model.
-- `requirements.txt` — Python dependencies.
-- `ProjectReport.docx` — project report template/documentation.
+## Repository contents
 
-## Setup and run
-1. Install Python 3.10 or later.
-2. Download and extract the CIC-IDS2017 machine-learning CSV files into `data/`.
-3. Create/activate a virtual environment (recommended).
-4. Install dependencies:
+| File | Purpose |
+|---|---|
+| `ML_Network_Intrusion_Detector.py` | Command-line training and evaluation script |
+| `ML_Network_Intrusion_Detector.ipynb` | Notebook workflow |
+| `requirements.txt` | Python dependencies |
+| `Salman_ProjectReport.docx` | Project report |
 
-   ```bash
-   pip install -r requirements.txt
-   ```
+## Dataset setup
 
-5. Run the notebook:
+1. Download the CIC-IDS2017 machine-learning CSV files from the [official dataset page](https://www.unb.ca/cic/datasets/ids-2017.html).
+2. Extract the CSV files into a folder named `data` in the repository root.
+3. Confirm that the CSV files contain a `Label` column.
+4. The script maps `BENIGN` to class `0` and all other non-empty labels to class `1`.
 
-   ```bash
-   jupyter notebook ML_Network_Intrusion_Detector.ipynb
-   ```
+Expected layout:
 
-   Or run the script:
+```text
+ML-Network-Intrusion-Ditector/
+├── data/
+│   ├── *.csv
+├── ML_Network_Intrusion_Detector.py
+├── ML_Network_Intrusion_Detector.ipynb
+├── requirements.txt
+└── README.md
+```
 
-   ```bash
-   python ML_Network_Intrusion_Detector.py
-   ```
+The dataset is not bundled in this repository. You must download it separately.
 
-The notebook/script expects CSV files with a `Label` column. It maps `BENIGN` to 0 and other labels to 1. It uses up to 150,000 randomly sampled rows to keep training manageable; change `MAX_ROWS` if your hardware permits.
+## Installation
+
+Clone the repository and enter its folder:
+
+```bash
+git clone https://github.com/ErSalman7634/ML-Network-Intrusion-Ditector.git
+cd ML-Network-Intrusion-Ditector
+```
+
+Create and activate a virtual environment (recommended), then install dependencies:
+
+```bash
+python -m venv .venv
+```
+
+Windows:
+
+```powershell
+.venv\Scripts\activate
+```
+
+macOS/Linux:
+
+```bash
+source .venv/bin/activate
+```
+
+Install packages:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+## Run the Python script
+
+From the repository root, run:
+
+```bash
+python ML_Network_Intrusion_Detector.py
+```
+
+Or open the notebook:
+
+```bash
+jupyter notebook ML_Network_Intrusion_Detector.ipynb
+```
+
+The script loads CSV files from `data/`, combines them, converts usable feature columns to numeric values, removes identifier-like fields, handles missing/infinite values, and samples at most 150,000 rows for manageable training.
 
 ## Evaluation
-The project reports accuracy, attack precision, attack recall, attack F1-score, a classification report, and a confusion matrix. Actual results are produced when you run the code on the dataset. Do not claim a particular accuracy until you have executed the experiment.
 
-## Limitations
-- CIC-IDS2017 is a benchmark dataset collected in 2017; current traffic may differ.
-- Dataset artifacts, class imbalance, and related flows may affect results.
-- A random split may overestimate generalization. Time-based or source-separated evaluation and external validation are recommended follow-ups.
-- This prototype does not capture packets, inspect live traffic, or block attacks.
+The script prints:
+
+- Accuracy
+- Attack precision
+- Attack recall
+- Attack F1-score
+- Classification report
+- Confusion matrix
+
+**No fixed accuracy is claimed here.** Metrics depend on the dataset files and execution environment. Run the experiment and report the actual output.
+
+## Important limitations and future improvements
+
+- CIC-IDS2017 is a benchmark dataset from 2017; its traffic may not represent modern networks.
+- The current script uses a stratified random train/test split. Related flows can appear in both partitions, so results may overstate performance on genuinely unseen traffic.
+- A time-based or source-separated evaluation and external validation would provide stronger evidence of generalisation.
+- The current workflow is offline and does not provide live packet capture, alert delivery, or automated response.
+- Future work could add reproducible experiment configuration, saved model artefacts, stronger validation, and a carefully scoped live-data pipeline.
 
 ## Dataset citation
-Iman Sharafaldin, Arash Habibi Lashkari, and Ali A. Ghorbani, “Toward Generating a New Intrusion Detection Dataset and Intrusion Traffic Characterization,” International Conference on Information Systems Security and Privacy (ICISSP), 2018.
 
+Iman Sharafaldin, Arash Habibi Lashkari, and Ali A. Ghorbani, “Toward Generating a New Intrusion Detection Dataset and Intrusion Traffic Characterization,” *International Conference on Information Systems Security and Privacy (ICISSP)*, 2018.
+
+Dataset: [Canadian Institute for Cybersecurity — CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html)
