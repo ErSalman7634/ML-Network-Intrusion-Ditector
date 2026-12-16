@@ -1,38 +1,63 @@
-import os
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "ML_Network_Intrusion_Detector.py"
+import numpy as np
+import pandas as pd
+
+from ML_Network_Intrusion_Detector import _clean_capture, split_captures, evaluate
 
 
-class RuntimeSmokeTest(unittest.TestCase):
-    def test_training_pipeline_with_tiny_labeled_csv(self):
-        # Exercise the real CLI entry point without requiring the large CIC-IDS2017 download.
+class DataValidationTests(unittest.TestCase):
+    def test_missing_label_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Label"):
+            _clean_capture(pd.DataFrame({"Flow Duration": [1, 2]}))
+
+    def test_duplicate_columns_and_infinite_values_are_cleaned(self):
+        frame = pd.DataFrame(
+            [[1, 9, "BENIGN"], [2, np.inf, "DoS"], [3, 7, "BENIGN"], [4, 8, "DoS"]],
+            columns=["Flow Duration", "Flow Duration", "Label"],
+        )
+        X, y = _clean_capture(frame)
+        self.assertEqual(X.shape[1], 1)
+        self.assertEqual(y.nunique(), 2)
+
+    def test_capture_split_keeps_files_separate(self):
+        X = pd.DataFrame({"f1": range(8), "f2": range(8, 16)})
+        y = pd.Series([0, 1] * 4)
+        groups = pd.Series(["a.csv"] * 4 + ["b.csv"] * 4)
+        Xtr, Xte, ytr, yte, note = split_captures(X, y, groups, True)
+        self.assertEqual(set(groups.loc[Xtr.index]), {"a.csv"})
+        self.assertEqual(set(groups.loc[Xte.index]), {"b.csv"})
+        self.assertIn("b.csv", note)
+        self.assertEqual(ytr.nunique(), 2)
+        self.assertEqual(yte.nunique(), 2)
+
+    def test_independent_split_requires_two_files(self):
+        X = pd.DataFrame({"f": range(4)})
+        y = pd.Series([0, 1, 0, 1])
+        groups = pd.Series(["only.csv"] * 4)
+        with self.assertRaisesRegex(ValueError, "two CSV"):
+            split_captures(X, y, groups, True)
+
+    def test_actual_pipeline_runs_on_two_capture_files(self):
         with tempfile.TemporaryDirectory() as tmp:
-            data_dir = Path(tmp) / "data"
-            data_dir.mkdir()
-            rows = ["Flow Duration,Total Fwd Packets,Total Backward Packets,Label"]
-            for i in range(120):
-                label = "BENIGN" if i % 2 == 0 else "DoS"
-                rows.append(f"{1000 + i * 17},{10 + i % 13},{5 + i % 7},{label}")
-            (data_dir / "smoke.csv").write_text("\n".join(rows), encoding="utf-8")
-            result = subprocess.run(
-                [sys.executable, str(SCRIPT)],
-                cwd=tmp,
-                text=True,
-                capture_output=True,
-                timeout=180,
-            )
-            self.assertEqual(
-                result.returncode, 0,
-                msg=f"CLI failed. stdout:\n{result.stdout}\nstderr:\n{result.stderr}",
-            )
-            self.assertIn("Accuracy:", result.stdout)
-            self.assertIn("Confusion matrix", result.stdout)
+            root = Path(tmp)
+            for name, offset in [("a.csv", 0), ("b.csv", 100)]:
+                rows = []
+                for i in range(80):
+                    label = "BENIGN" if i % 2 == 0 else "DoS"
+                    rows.append({
+                        "Flow Duration": offset + i + 1,
+                        "Total Fwd Packets": (i % 11) + (0 if label == "BENIGN" else 30),
+                        "Total Backward Packets": (i % 7) + 1,
+                        "Label": label,
+                    })
+                pd.DataFrame(rows).to_csv(root / name, index=False)
+            result = evaluate(root, require_independent=True)
+            self.assertEqual(result["test_rows"], 80)
+            self.assertIn("independent capture file", result["split"])
+            self.assertGreaterEqual(result["f1"], 0)
 
 
 if __name__ == "__main__":
