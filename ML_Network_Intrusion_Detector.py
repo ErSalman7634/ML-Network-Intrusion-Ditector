@@ -18,7 +18,7 @@ from sklearn.metrics import (accuracy_score, precision_score, recall_score,
                              f1_score, classification_report, confusion_matrix)
 
 RANDOM_STATE = 42
-DATA_DIR = Path("data")
+DATA_DIR = Path(__file__).resolve().parent / "data"
 MAX_ROWS = 150_000
 
 
@@ -47,7 +47,6 @@ def main():
     labels = data[label_col].astype(str).str.strip()
     y = (labels.str.upper() != "BENIGN").astype("int8")
     X = data.drop(columns=[label_col])
-
     identifier_columns = [
         c for c in X.columns
         if c.strip().lower() in {
@@ -58,9 +57,6 @@ def main():
     X = X.drop(columns=identifier_columns, errors="ignore")
     X = X.apply(pd.to_numeric, errors="coerce")
     X = X.replace([np.inf, -np.inf], np.nan)
-    X = X.dropna(axis=1, how="all")
-    X = X.fillna(X.median(numeric_only=True)).fillna(0)
-    X = X.loc[:, X.nunique(dropna=False) > 1]
     X = X.loc[:, ~X.columns.duplicated()]
 
     if len(X) > MAX_ROWS:
@@ -69,6 +65,25 @@ def main():
 
     if X.empty or y.nunique() < 2:
         raise ValueError("Need numeric features and both benign and attack labels.")
+    if y.value_counts().min() < 2:
+        raise ValueError("Each class needs at least two rows for a stratified train/test split.")
+
+    # Split before fitting any preprocessing statistics to avoid test-set leakage.
+    X_train_raw, X_test_raw, y_train, y_test = train_test_split(
+        X, y, test_size=0.20, random_state=RANDOM_STATE, stratify=y
+    )
+    usable_columns = X_train_raw.columns[X_train_raw.notna().any(axis=0)]
+    X_train_raw = X_train_raw[usable_columns]
+    X_test_raw = X_test_raw.reindex(columns=usable_columns)
+    medians = X_train_raw.median(numeric_only=True).fillna(0)
+    X_train = X_train_raw.fillna(medians).fillna(0)
+    X_test = X_test_raw.fillna(medians).fillna(0)
+    variable_columns = X_train.columns[X_train.nunique(dropna=False) > 1]
+    X_train = X_train[variable_columns]
+    X_test = X_test.reindex(columns=variable_columns, fill_value=0)
+
+    if X_train.empty:
+        raise ValueError("No usable numeric features remain after training-set preprocessing.")
 
     print("\nRows used:", len(X))
     print("Class counts (0=Benign, 1=Attack):")
