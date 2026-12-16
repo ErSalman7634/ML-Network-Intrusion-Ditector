@@ -1,0 +1,38 @@
+name: CIC-IDS2017 independent evaluation
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ML_Network_Intrusion_Detector.py"
+      - "tests/**"
+      - ".github/workflows/cic-ids2017-evaluation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  cic-evaluation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Download public CIC-IDS2017 capture CSVs
+        run: |
+          mkdir -p data
+          base="https://huggingface.co/datasets/c01dsnap/CIC-IDS2017/resolve/main"
+          curl -fL --retry 3 "$base/Tuesday-WorkingHours.pcap_ISCX.csv" -o data/Tuesday-WorkingHours.pcap_ISCX.csv
+          curl -fL --retry 3 "$base/Wednesday-workingHours.pcap_ISCX.csv" -o data/Wednesday-workingHours.pcap_ISCX.csv
+          curl -fL --retry 3 "$base/Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv" -o data/Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv
+      - name: Verify downloaded files are non-empty
+        run: test -s data/Tuesday-WorkingHours.pcap_ISCX.csv && test -s data/Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv
+      - name: Run unit and edge-case tests
+        run: python -m unittest discover -s tests -v
+      - name: Run independent capture-file evaluation
+        run: python ML_Network_Intrusion_Detector.py --data-dir data --require-independent
