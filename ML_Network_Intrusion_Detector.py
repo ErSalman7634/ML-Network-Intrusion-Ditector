@@ -1,99 +1,151 @@
-"""
-ML Network Intrusion Detector
-Binary classification of CIC-IDS2017 network-flow records using Random Forest.
+"""CIC-IDS2017 binary intrusion detection with leakage-aware evaluation.
 
-Dataset:
-https://www.unb.ca/cic/datasets/ids-2017.html
-
-Place the extracted CSV files in a folder named "data" beside this script.
-Install dependencies: pip install -r requirements.txt
-Run: python YourName_ML_Network_Intrusion_Detector.py
+For independent evaluation, place multiple CIC-IDS2017 CSV capture files in data/.
+The lexicographically last file is held out entirely; all earlier files train the model.
+With one file, a stratified row split is used only for a smoke/demo run and is clearly
+reported as non-independent.
 """
+from __future__ import annotations
+
+import argparse
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import (accuracy_score, precision_score, recall_score,
-                             f1_score, classification_report, confusion_matrix)
+from sklearn.impute import SimpleImputer
+from sklearn.metrics import (
+    accuracy_score, classification_report, confusion_matrix, f1_score,
+    precision_score, recall_score, roc_auc_score,
+)
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
 
 RANDOM_STATE = 42
-DATA_DIR = Path("data")
-MAX_ROWS = 150_000
+MAX_ROWS_PER_FILE = 100_000
+DROP_NAMES = {
+    "flow id", "source ip", "destination ip", "timestamp",
+    "src ip", "dst ip", "source port", "destination port",
+}
 
 
-def main():
-    csv_files = sorted(DATA_DIR.glob("*.csv"))
-    if not csv_files:
-        raise FileNotFoundError(
-            "No CSV files found. Put CIC-IDS2017 CSV files in a 'data' folder beside this script."
-        )
-
-    frames = []
-    for file in csv_files:
-        frame = pd.read_csv(file, low_memory=False, encoding_errors="replace")
-        frame.columns = [str(c).strip() for c in frame.columns]
-        frames.append(frame)
-        print(f"Loaded {file.name}: {len(frame):,} rows")
-
-    data = pd.concat(frames, ignore_index=True, sort=False)
-    data.columns = [str(c).strip() for c in data.columns]
-    label_candidates = [c for c in data.columns if c.lower() == "label"]
-    if not label_candidates:
-        raise ValueError("Could not find a Label column in the input CSV files.")
-
-    label_col = label_candidates[0]
-    data = data.dropna(subset=[label_col]).copy()
-    labels = data[label_col].astype(str).str.strip()
+def _clean_capture(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
+    frame = frame.copy()
+    frame.columns = [str(c).strip() for c in frame.columns]
+    frame = frame.loc[:, ~frame.columns.duplicated()]
+    label_cols = [c for c in frame.columns if c.casefold() == "label"]
+    if not label_cols:
+        raise ValueError("Input CSV is missing the required Label column.")
+    labels = frame.pop(label_cols[0]).astype("string").str.strip()
+    valid = labels.notna() & labels.ne("")
+    frame = frame.loc[valid]
+    labels = labels.loc[valid]
     y = (labels.str.upper() != "BENIGN").astype("int8")
-    X = data.drop(columns=[label_col])
-
-    identifier_columns = [
-        c for c in X.columns
-        if c.strip().lower() in {
-            "flow id", "source ip", "destination ip", "timestamp",
-            "src ip", "dst ip"
-        }
-    ]
-    X = X.drop(columns=identifier_columns, errors="ignore")
-    X = X.apply(pd.to_numeric, errors="coerce")
+    drop_cols = [c for c in frame.columns if c.strip().casefold() in DROP_NAMES]
+    frame = frame.drop(columns=drop_cols, errors="ignore")
+    X = frame.apply(pd.to_numeric, errors="coerce")
     X = X.replace([np.inf, -np.inf], np.nan)
     X = X.dropna(axis=1, how="all")
-    X = X.fillna(X.median(numeric_only=True)).fillna(0)
     X = X.loc[:, X.nunique(dropna=False) > 1]
-    X = X.loc[:, ~X.columns.duplicated()]
+    if X.empty:
+        raise ValueError("No usable numeric feature columns remain after cleaning.")
+    return X, y
 
-    if len(X) > MAX_ROWS:
-        sampled_idx = data.sample(n=MAX_ROWS, random_state=RANDOM_STATE).index
-        X, y = X.loc[sampled_idx], y.loc[sampled_idx]
 
-    if X.empty or y.nunique() < 2:
-        raise ValueError("Need numeric features and both benign and attack labels.")
+def load_captures(data_dir: Path) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
+    files = sorted(Path(data_dir).glob("*.csv"))
+    if not files:
+        raise FileNotFoundError(f"No CSV capture files found in {data_dir}.")
+    frames, labels, groups = [], [], []
+    for path in files:
+        raw = pd.read_csv(path, low_memory=False, encoding_errors="replace")
+        X, y = _clean_capture(raw)
+        if len(X) > MAX_ROWS_PER_FILE:
+            take = X.sample(MAX_ROWS_PER_FILE, random_state=RANDOM_STATE).index
+            X, y = X.loc[take], y.loc[take]
+        frames.append(X.reset_index(drop=True))
+        labels.append(y.reset_index(drop=True))
+        groups.extend([path.name] * len(X))
+        print(f"Loaded {path.name}: {len(X):,} usable rows")
+    features = pd.concat(frames, ignore_index=True, sort=False)
+    target = pd.concat(labels, ignore_index=True)
+    group_series = pd.Series(groups, name="capture_file")
+    return features, target, group_series
 
-    print("\nRows used:", len(X))
-    print("Class counts (0=Benign, 1=Attack):")
-    print(y.value_counts().rename(index={0: "Benign", 1: "Attack"}))
 
+def split_captures(X: pd.DataFrame, y: pd.Series, groups: pd.Series,
+                   require_independent: bool = False):
+    unique_files = sorted(groups.unique())
+    if len(unique_files) >= 2:
+        holdout = unique_files[-1]
+        train_mask = groups.ne(holdout)
+        test_mask = groups.eq(holdout)
+        X_train, X_test = X.loc[train_mask], X.loc[test_mask]
+        y_train, y_test = y.loc[train_mask], y.loc[test_mask]
+        if y_train.nunique() < 2 or y_test.nunique() < 2:
+            raise ValueError(
+                "The capture-file holdout must contain both BENIGN and ATTACK labels "
+                "in train and test. Add suitable CIC-IDS2017 capture files."
+            )
+        return X_train, X_test, y_train, y_test, f"independent capture file: {holdout}"
+    if require_independent:
+        raise ValueError("Independent evaluation requires at least two CSV capture files.")
+    if y.nunique() < 2 or y.value_counts().min() < 2:
+        raise ValueError("A stratified demo split requires at least two rows per class.")
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.20, random_state=RANDOM_STATE, stratify=y
     )
-    model = RandomForestClassifier(
-        n_estimators=150, class_weight="balanced_subsample",
-        random_state=RANDOM_STATE, n_jobs=-1, min_samples_leaf=2
-    )
-    model.fit(X_train, y_train)
-    y_pred = model.predict(X_test)
+    return X_train, X_test, y_train, y_test, "WARNING: row split within one capture (not independent)"
 
-    print("\nAccuracy:", round(accuracy_score(y_test, y_pred), 4))
-    print("Attack precision:", round(precision_score(y_test, y_pred, zero_division=0), 4))
-    print("Attack recall:", round(recall_score(y_test, y_pred, zero_division=0), 4))
-    print("Attack F1-score:", round(f1_score(y_test, y_pred, zero_division=0), 4))
-    print("\nClassification report:")
-    print(classification_report(
-        y_test, y_pred, target_names=["Benign", "Attack"], zero_division=0
-    ))
+
+def evaluate(data_dir: Path, require_independent: bool = False) -> dict:
+    X, y, groups = load_captures(data_dir)
+    X_train, X_test, y_train, y_test, split_description = split_captures(
+        X, y, groups, require_independent=require_independent
+    )
+    # Fit imputation only on training data; no statistics leak from the holdout.
+    model = Pipeline([
+        ("imputer", SimpleImputer(strategy="median", keep_empty_features=False)),
+        ("classifier", RandomForestClassifier(
+            n_estimators=150, class_weight="balanced_subsample",
+            random_state=RANDOM_STATE, n_jobs=-1, min_samples_leaf=2,
+        )),
+    ])
+    model.fit(X_train, y_train)
+    predictions = model.predict(X_test)
+    probabilities = model.predict_proba(X_test)[:, 1]
+    metrics = {
+        "accuracy": accuracy_score(y_test, predictions),
+        "precision": precision_score(y_test, predictions, zero_division=0),
+        "recall": recall_score(y_test, predictions, zero_division=0),
+        "f1": f1_score(y_test, predictions, zero_division=0),
+        "roc_auc": roc_auc_score(y_test, probabilities) if y_test.nunique() == 2 else float("nan"),
+        "confusion_matrix": confusion_matrix(y_test, predictions, labels=[0, 1]).tolist(),
+        "report": classification_report(
+            y_test, predictions, labels=[0, 1], target_names=["Benign", "Attack"],
+            zero_division=0,
+        ),
+        "split": split_description,
+        "train_rows": len(X_train),
+        "test_rows": len(X_test),
+    }
+    return metrics
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", type=Path, default=Path("data"))
+    parser.add_argument("--require-independent", action="store_true",
+                        help="Fail unless the test capture file is separate from training.")
+    args = parser.parse_args()
+    result = evaluate(args.data_dir, require_independent=args.require_independent)
+    print("\nEvaluation split:", result["split"])
+    print(f"Train rows: {result['train_rows']:,} | Test rows: {result['test_rows']:,}")
+    for key in ["accuracy", "precision", "recall", "f1", "roc_auc"]:
+        print(f"{key.upper()}: {result[key]:.4f}")
+    print("\nClassification report:\n", result["report"])
     print("Confusion matrix (rows=actual, columns=predicted):")
-    print(confusion_matrix(y_test, y_pred, labels=[0, 1]))
+    print(result["confusion_matrix"])
 
 
 if __name__ == "__main__":
