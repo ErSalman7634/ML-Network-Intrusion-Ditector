@@ -410,7 +410,8 @@ def train_and_evaluate(args):
         "feature_names": list(X_train.columns),
         "threshold": threshold,
         "metadata": {
-            "format_version": 1,
+            "format_version": 2,
+            "preprocessing": "numeric-median-and-categorical-most-frequent-onehot",
             "training_dataset": str(Path(args.train_dir)),
             "threshold_beta": args.threshold_beta,
             "random_state": RANDOM_STATE,
@@ -511,6 +512,8 @@ def infer(args):
     required = {"model", "feature_names", "threshold", "metadata"}
     if not isinstance(bundle, dict) or not required.issubset(bundle):
         raise ValueError("Invalid model artifact bundle.")
+    if bundle["metadata"].get("format_version") not in {1, 2}:
+        raise ValueError("Unsupported model artifact format version.")
 
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
