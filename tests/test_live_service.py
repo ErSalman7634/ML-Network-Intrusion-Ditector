@@ -16,7 +16,7 @@ class LiveServiceTests(unittest.TestCase):
             "threshold": 0.5,
             "model": Mock(),
         }
-        self.bundle["model"].predict_proba.return_value = [[0.1, 0.9], [0.8, 0.2]]
+        self.bundle["model"].predict_proba.return_value = np.array([[0.1, 0.9], [0.8, 0.2]])
 
     def test_scores_records_and_emits_minimal_alerts(self):
         alerts = score_batch(self.bundle, [
