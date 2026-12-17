@@ -125,6 +125,10 @@ Interpretation: false positives were rare, but the model missed about 36.7% of a
 
 [Open the independent evaluation run](https://github.com/ErSalman7634/ML-Network-Intrusion-Ditector/actions/runs/49895025555).
 
+## Cross-dataset transfer warning
+
+A separate research comparison (PR #13; not merged into the main detector) evaluated candidate models on capture files from CIC-IDS2017 and a different CIC-IDS2018 dataset. Its selected Random Forest candidate achieved 63.75% attack recall on the CIC-IDS2017 holdout but only 20.42% on CIC-IDS2018 (45,639 sampled attacks missed). This is evidence of severe dataset/domain shift, not a production validation result. Do not deploy the model as a network security control or use it to automatically block traffic.
+
 ## Important limitations and future improvements
 
 - CIC-IDS2017 is a benchmark dataset from 2017; its traffic may not represent modern networks.
