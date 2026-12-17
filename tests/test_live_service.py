@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from live_service import append_alerts, deliver_webhook, score_batch
+from live_service import append_alerts, authorize_request, deliver_webhook, score_batch
 
 
 class LiveServiceTests(unittest.TestCase):
@@ -43,6 +43,22 @@ class LiveServiceTests(unittest.TestCase):
             append_alerts(path, [{"event_id": "evt-1", "prediction": "attack"}])
             self.assertEqual(json.loads(path.read_text())["event_id"], "evt-1")
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_ingest_authentication_and_scope_authorization(self):
+        principals = {
+            "sensor-a": {"token": "a" * 40, "scopes": frozenset({"flows:write"})},
+            "observer": {"token": "b" * 40, "scopes": frozenset()},
+        }
+        self.assertEqual(
+            authorize_request("Bearer " + "a" * 40, principals),
+            ("sensor-a", 202),
+        )
+        self.assertEqual(
+            authorize_request("Bearer " + "b" * 40, principals),
+            ("observer", 403),
+        )
+        self.assertEqual(authorize_request("Bearer " + "c" * 40, principals), (None, 401))
+        self.assertEqual(authorize_request("", principals), (None, 401))
 
     def test_webhook_requires_https(self):
         with self.assertRaisesRegex(ValueError, "HTTPS"):
