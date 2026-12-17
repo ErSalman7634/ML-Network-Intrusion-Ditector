@@ -61,6 +61,7 @@ class DataValidationTests(unittest.TestCase):
             result = evaluate(root, require_independent=True)
             self.assertEqual(result["test_rows"], 80)
             self.assertIn("independent capture file", result["split"])
+            self.assertEqual(result["threshold_beta"], 10.0)
             self.assertGreaterEqual(result["f1"], 0)
             self.assertGreaterEqual(result["decision_threshold"], 0)
             self.assertLessEqual(result["decision_threshold"], 1)
