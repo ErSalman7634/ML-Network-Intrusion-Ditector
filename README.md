@@ -93,7 +93,7 @@ Or open the notebook:
 jupyter notebook ML_Network_Intrusion_Detector.ipynb
 ```
 
-The script loads CIC-IDS2017 CSV capture files from `data/`, cleans numeric flow features, and samples at most 100,000 rows per capture file for manageable training. Median imputation is fitted only on the training partition.
+The script loads CIC-IDS2017 CSV capture files from `data/`, cleans numeric flow features, and uses a deterministic uniform random sample of at most 100,000 rows per capture file. Large files are streamed in chunks rather than loading the entire CSV into memory. Median imputation is fitted only on the training partition.
 
 ## Evaluation
 
@@ -124,6 +124,22 @@ A GitHub Actions run downloaded public CIC-IDS2017 capture CSVs and held out the
 Interpretation: false positives were rare, but the model missed about 36.7% of attack rows in this benchmark. High ROC-AUC does not erase that recall limitation. The result is specific to this sampled CIC-IDS2017 split, not proof of performance on a modern live network.
 
 [Open the independent evaluation run](https://github.com/ErSalman7634/ML-Network-Intrusion-Ditector/actions/runs/49895025555).
+
+## Latest rerun: independent CIC-IDS2017 capture evaluation
+
+The December 17, 2026 GitHub Actions rerun used Tuesday and Wednesday captures for training and held out the complete Friday DDoS capture file. It evaluated 100,000 sampled holdout rows (43,380 benign; 56,620 attack).
+
+| Metric | Result |
+|---|---:|
+| Accuracy | 79.42% |
+| Attack precision | 99.31% |
+| Attack recall | 64.09% |
+| Attack F1 | 77.90% |
+| ROC-AUC | 99.70% |
+| False-positive rate | 0.58% |
+| Missed attacks | 20,333 / 56,620 |
+
+This is a real independent capture-file result, but attack recall remains below the proposed 95% CIC-IDS2017 release gate. It is not production approval. [Open the December 17 benchmark run](https://github.com/ErSalman7634/ML-Network-Intrusion-Ditector/actions/runs/50040264368).
 
 ## Important limitations and future improvements
 
