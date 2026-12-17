@@ -32,12 +32,14 @@ jobs:
           curl -fL --retry 5 --retry-all-errors "$base/Tuesday-WorkingHours.pcap_ISCX.csv" -o data/cicids2017_train/tuesday.csv
           curl -fL --retry 5 --retry-all-errors "$base/Wednesday-workingHours.pcap_ISCX.csv" -o data/cicids2017_train/wednesday.csv
           curl -fL --retry 5 --retry-all-errors "$base/Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv" -o data/cicids2017_holdout/friday-ddos.csv
-      - name: Download CIC-IDS2018 calibration and independent test captures
+      - name: Download separate CIC-IDS2018 training, calibration, and holdout captures
         run: |
           set -euo pipefail
           base="https://cse-cic-ids2018.s3.ca-central-1.amazonaws.com/Processed%20Traffic%20Data%20for%20ML%20Algorithms"
+          curl -fL --retry 5 --retry-all-errors "$base/Thursday-15-02-2018_TrafficForML_CICFlowMeter.csv" -o data/cicids2018_train/thursday-15-02-2018.csv
           curl -fL --retry 5 --retry-all-errors "$base/Friday-16-02-2018_TrafficForML_CICFlowMeter.csv" -o data/cicids2018_calibration/friday-16-02-2018.csv
           curl -fL --retry 5 --retry-all-errors "$base/Wednesday-14-02-2018_TrafficForML_CICFlowMeter.csv" -o data/cicids2018_holdout/wednesday-14-02-2018.csv
+          test -s data/cicids2018_train/thursday-15-02-2018.csv
           test -s data/cicids2018_calibration/friday-16-02-2018.csv
           test -s data/cicids2018_holdout/wednesday-14-02-2018.csv
       - name: Download pinned UNSW-NB15 mirror of official partitions
@@ -69,7 +71,7 @@ jobs:
             echo "UNSW-NB15 official SharePoint link: https://unsw-my.sharepoint.com/:f:/g/personal/z5025758_ad_unsw_edu_au/EnuQZZn3XuNBjgfcUu4DIVMBLCHyoLHqOswirpOQifr1ag?e=gKWkLS"
             echo "UNSW-NB15 mirror commit: 6f5f54594dfc80c84264aec4c7cc3d9b162f1e2f"
             date -u +"Downloaded UTC: %Y-%m-%dT%H:%M:%SZ"
-            sha256sum data/cicids2017_train/*.csv data/cicids2017_holdout/*.csv data/cicids2018_calibration/*.csv data/cicids2018_holdout/*.csv data/unsw_nb15_train/*.csv data/unsw_nb15_test/*.csv
+            sha256sum data/cicids2017_train/*.csv data/cicids2017_holdout/*.csv data/cicids2018_train/*.csv data/cicids2018_calibration/*.csv data/cicids2018_holdout/*.csv data/unsw_nb15_train/*.csv data/unsw_nb15_test/*.csv
           } > reports/dataset-provenance.txt
       - name: Run release pipeline unit tests
         run: python -m unittest discover -s tests -p "test_release_pipeline.py" -v
@@ -87,7 +89,7 @@ jobs:
           set -euo pipefail
           mkdir -p data/mixed_cic_train
           cp data/cicids2017_train/*.csv data/mixed_cic_train/
-          cp data/cicids2018_calibration/*.csv data/mixed_cic_train/
+          cp data/cicids2018_train/*.csv data/mixed_cic_train/
       - name: Evaluate mixed-dataset model on untouched captures
         run: |
           python release_pipeline.py train-evaluate \
