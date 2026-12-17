@@ -30,6 +30,23 @@ class ReleasePipelineTests(unittest.TestCase):
         self.assertEqual(list(heldout.columns), ["useful"])
         self.assertTrue(pd.isna(heldout.iloc[0, 0]))
 
+    def test_numeric_binary_labels_and_attack_categories(self):
+        frame = pd.DataFrame({
+            "dur": [1.0, 2.0, 3.0],
+            "label": [0, 1, 1],
+            "attack_cat": ["Normal", "Fuzzers", "DoS"],
+        })
+        X, y, labels = _extract(frame)
+        self.assertEqual(list(y), [0, 1, 1])
+        self.assertEqual(list(labels), ["BENIGN", "Fuzzers", "DoS"])
+        self.assertEqual(list(X.columns), ["dur"])
+
+    def test_numeric_labels_without_attack_category(self):
+        frame = pd.DataFrame({"dur": [1.0, 2.0], "Label": [0, 1]})
+        X, y, labels = _extract(frame)
+        self.assertEqual(list(y), [0, 1])
+        self.assertEqual(list(labels), ["BENIGN", "ATTACK"])
+
     def test_unlabelled_inference_schema(self):
         X, _, _ = _extract_features(pd.DataFrame({
             "Flow Duration": [12, 15],
