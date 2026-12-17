@@ -337,20 +337,48 @@ def _threshold_from_calibration(model, feature_names, folder: Path, beta: float,
     files = sorted(Path(folder).glob("*.csv"))
     if not files:
         raise FileNotFoundError(f"No calibration CSV files found in {folder}")
-    actual, scores = [], []
+    actual, scores, labels = [], [], []
     for path in files:
-        X, y, _ = _extract(_read_csv(path), label_column)
+        X, y, raw = _extract(_read_csv(path), label_column)
         X = X.reindex(columns=feature_names)
         actual.extend(y.tolist())
         scores.extend(model.predict_proba(X)[:, 1].tolist())
+        labels.extend(raw.astype(str).tolist())
     y_cal, score_cal = np.asarray(actual), np.asarray(scores)
+    label_cal = np.asarray(labels, dtype=str)
     if len(np.unique(y_cal)) != 2:
         raise ValueError("Calibration dataset must contain both benign and attack rows.")
     threshold = _threshold_at_fpr_limit(y_cal, score_cal, max_fpr=0.01)
+
+    def score_quantiles(mask):
+        selected = score_cal[mask]
+        if not len(selected):
+            return None
+        levels = [0, 0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99, 1]
+        return {str(level): float(value) for level, value in zip(
+            levels, np.quantile(selected, levels)
+        )}
+
+    predicted = score_cal >= threshold
+    benign_mask = y_cal == 0
+    attack_mask = y_cal == 1
+    categories = {}
+    for category in sorted(set(label_cal[attack_mask]), key=str.casefold):
+        mask = label_cal == category
+        categories[category] = {
+            "rows": int(mask.sum()),
+            "recall": float(predicted[mask].mean()) if mask.any() else None,
+            "score_quantiles": score_quantiles(mask),
+        }
     return threshold, {
         "rows": int(len(y_cal)),
         "attack_rows": int(y_cal.sum()),
         "benign_rows": int((y_cal == 0).sum()),
+        "attack_recall_at_selected_threshold": float(predicted[attack_mask].mean()),
+        "false_positive_rate_at_selected_threshold": float(predicted[benign_mask].mean()),
+        "benign_score_quantiles": score_quantiles(benign_mask),
+        "attack_score_quantiles": score_quantiles(attack_mask),
+        "attack_categories": categories,
         "dataset": str(folder),
         "method": "maximum attack recall subject to validation FPR <= 1%",
         "max_false_positive_rate": 0.01,
@@ -530,9 +558,14 @@ def _release_gate_results(evaluations):
 def train_and_evaluate(args):
     if not math.isfinite(args.threshold_beta) or args.threshold_beta <= 0:
         raise ValueError("--threshold-beta must be finite and greater than zero.")
+    training_category_counts = {}
     if getattr(args, "balance_attack_categories", False):
         X, y, categories = load_training(args.train_dir, include_attack_categories=True)
         sample_weights = _attack_category_sample_weights(y, categories)
+        training_category_counts = {
+            str(name): int(count)
+            for name, count in categories[y.eq(1)].value_counts().items()
+        }
     else:
         X, y = load_training(args.train_dir)
         sample_weights = None
@@ -554,6 +587,7 @@ def train_and_evaluate(args):
             "training_dataset": str(Path(args.train_dir)),
             "threshold_beta": args.threshold_beta,
             "attack_category_balancing": bool(getattr(args, "balance_attack_categories", False)),
+            "training_attack_category_counts": training_category_counts,
             "random_state": RANDOM_STATE,
             "trained_utc_epoch": int(time.time()),
             "warning": "Research artifact; validate on independent data before operational use.",
@@ -640,6 +674,7 @@ def train_and_evaluate(args):
         "training_rows": int(len(y)),
         "training_attack_rows": int(y.sum()),
         "training_benign_rows": int((y == 0).sum()),
+        "training_attack_category_counts": training_category_counts,
         "release_status": "NOT_APPROVED",
         "release_note": "Do not approve if any required independent dataset fails the release gates.",
     }
