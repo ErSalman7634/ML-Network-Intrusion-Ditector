@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from release_pipeline import _extract, _select_features, _extract_features, train_and_evaluate, infer, _release_gate_results, _new_model
+from release_pipeline import _extract, _select_features, _extract_features, train_and_evaluate, infer, _release_gate_results, _new_model, _threshold_at_fpr_limit
 
 
 class ReleasePipelineTests(unittest.TestCase):
@@ -263,6 +263,25 @@ class ReleasePipelineTests(unittest.TestCase):
         }
         low_coverage_gates = _release_gate_results(low_coverage)
         self.assertFalse(low_coverage_gates["CIC-IDS2017_feature_schema_coverage"]["passed"])
+
+    def test_threshold_respects_fpr_budget_and_maximizes_recall(self):
+        y = np.array([0] * 1000 + [1] * 1000)
+        scores = np.concatenate([
+            np.linspace(0.0, 0.5, 1000),
+            np.linspace(0.2, 1.0, 1000),
+        ])
+        threshold = _threshold_at_fpr_limit(y, scores, max_fpr=0.01)
+        predictions = scores >= threshold
+        observed_fpr = predictions[:1000].mean()
+        observed_recall = predictions[1000:].mean()
+        self.assertLessEqual(observed_fpr, 0.01)
+        self.assertGreater(observed_recall, 0.50)
+
+    def test_threshold_returns_no_alert_when_fpr_budget_is_zero(self):
+        y = np.array([0, 0, 1, 1])
+        scores = np.array([0.9, 0.8, 0.7, 0.6])
+        threshold = _threshold_at_fpr_limit(y, scores, max_fpr=0.0)
+        self.assertTrue(np.isinf(threshold))
 
     def test_wilson_interval_bounds(self):
         from release_pipeline import _wilson_interval
