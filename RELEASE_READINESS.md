@@ -99,6 +99,16 @@ The CIC-IDS2018 CSV collection is approximately 6.4 GiB in total, so the workflo
 The workflow uses a pinned public mirror of the UNSW-NB15 train/test partitions because GitHub-hosted runners received HTTP 403 from the official SharePoint download endpoint (the official folder is publicly viewable/downloadable in a browser). It verifies both file SHA-256 hashes and the documented row counts, records the original [UNSW research dataset page](https://research.unsw.edu.au/projects/unsw-nb15-dataset) plus the exact mirror revision, and trains/tests a separate UNSW-NB15 model. This validates the pipeline and numeric-label/category handling on a third dataset. It is a within-UNSW train/test result, not evidence that a CIC-trained model transfers to UNSW; feature semantics differ substantially and must not be treated as interchangeable. The mirror is a convenience copy, not the canonical data host.
 
 
+## Follow-up calibration and attack-family experiment
+
+The December 17 benchmark exposed calibration-domain shift on the CIC-IDS2017 Friday DDoS holdout and weak UNSW-NB15 Fuzzers recall. The follow-up experiment therefore:
+- Adds the separate CIC-IDS2017 Friday-morning capture to calibration alongside Thursday WebAttacks. Friday-afternoon DDoS remains the untouched holdout.
+- Splits the official UNSW-NB15 training partition into a stratified model-training subset and a separate calibration subset. The official UNSW test partition remains untouched.
+- Enables attack-family-balanced sample weights for UNSW training so the Fuzzers family is not represented only through the binary attack class.
+- Records each domain's selected calibration threshold in the report. Calibration remains threshold-only; it does not fit the model or inspect the final holdout.
+
+These are controlled experiments, not presumed fixes. The next workflow run must establish whether Fuzzers recall improves without exceeding the 1% FPR limit. If the category-balanced model still fails, investigate feature semantics and category score distributions before making another modelling change.
+
 ## December 17 cross-dataset benchmark outcome
 
 The completed GitHub Actions run [#50043863769](https://github.com/ErSalman7634/ML-Network-Intrusion-Ditector/actions/runs/50043863769) passed its automation steps and uploaded reproducible reports/models, but it did **not** pass release gates. The mixed CIC-IDS2017 + CIC-IDS2018 model achieved:
