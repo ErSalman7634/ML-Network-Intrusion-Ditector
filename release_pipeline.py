@@ -260,6 +260,59 @@ def _attack_category_sample_weights(y, categories):
     return weights
 
 
+
+def _attack_family_feature_diagnostics(X, y, categories, top_n: int = 20):
+    """Summarize numeric train-partition separation for each attack family vs benign.
+
+    This is diagnostic only: it never reads calibration or final-holdout rows and
+    does not select features, alter labels, or tune the model.
+    """
+    X = pd.DataFrame(X).reset_index(drop=True)
+    y = pd.Series(y).reset_index(drop=True).astype(int)
+    categories = pd.Series(categories).reset_index(drop=True).astype(str)
+    if not (len(X) == len(y) == len(categories)):
+        raise ValueError("Feature diagnostics require aligned training rows.")
+    numeric = X.select_dtypes(include=[np.number]).replace([np.inf, -np.inf], np.nan)
+    benign = numeric.loc[y.eq(0)]
+    if benign.empty:
+        return {"note": "No benign training rows available.", "families": {}}
+    benign_mean = benign.mean()
+    benign_std = benign.std(ddof=0).replace(0, np.nan)
+    families = {}
+    for family in sorted(categories[y.eq(1)].unique(), key=str.casefold):
+        mask = y.eq(1) & categories.str.casefold().eq(family.casefold())
+        values = numeric.loc[mask]
+        rows = []
+        for column in numeric.columns:
+            family_values = values[column].dropna()
+            benign_values = benign[column].dropna()
+            if family_values.empty or benign_values.empty:
+                continue
+            scale = benign_std.get(column, np.nan)
+            if not np.isfinite(scale) or scale == 0:
+                scale = float(benign_values.std(ddof=0))
+            if not np.isfinite(scale) or scale == 0:
+                continue
+            effect = (float(family_values.mean()) - float(benign_mean[column])) / scale
+            rows.append({
+                "feature": str(column),
+                "family_median": float(family_values.median()),
+                "benign_median": float(benign_values.median()),
+                "standardized_mean_difference_vs_benign": float(effect),
+                "family_non_null_rows": int(family_values.size),
+            })
+        rows.sort(key=lambda item: abs(item["standardized_mean_difference_vs_benign"]), reverse=True)
+        families[family] = {
+            "training_rows": int(mask.sum()),
+            "top_numeric_separators_vs_benign": rows[:max(1, int(top_n))],
+        }
+    return {
+        "source": "model-training partition only",
+        "method": "absolute standardized mean difference using benign training standard deviation",
+        "warning": "Exploratory univariate diagnostics; not causal feature importance and not used for fitting or threshold selection.",
+        "families": families,
+    }
+
 def _select_features(train: pd.DataFrame, other: pd.DataFrame):
     cols = train.columns[train.notna().any(axis=0)]
     train = train.loc[:, cols]
@@ -606,9 +659,11 @@ def train_and_evaluate(args):
             str(name): int(count)
             for name, count in categories[y.eq(1)].value_counts().items()
         }
+        family_feature_diagnostics = _attack_family_feature_diagnostics(X, y, categories)
     else:
         X, y = load_training(args.train_dir)
         sample_weights = None
+        family_feature_diagnostics = None
     baseline_threshold = _threshold_from_validation(X, y, args.threshold_beta)
     threshold = baseline_threshold
     X_train, _ = _select_features(X, X)
@@ -628,6 +683,7 @@ def train_and_evaluate(args):
             "threshold_beta": args.threshold_beta,
             "attack_category_balancing": bool(getattr(args, "balance_attack_categories", False)),
             "training_attack_category_counts": training_category_counts,
+            "training_attack_family_feature_diagnostics": family_feature_diagnostics,
             "random_state": RANDOM_STATE,
             "trained_utc_epoch": int(time.time()),
             "warning": "Research artifact; validate on independent data before operational use.",
