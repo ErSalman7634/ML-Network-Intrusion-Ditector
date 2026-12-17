@@ -24,6 +24,15 @@ class ReleasePipelineTests(unittest.TestCase):
         self.assertNotIn("Source IP", X.columns)
         self.assertTrue(np.isnan(X.iloc[1, 0]))
 
+    def test_repeated_header_rows_are_not_mislabeled_as_attacks(self):
+        frame = pd.DataFrame({
+            "Flow Duration": [1, "Flow Duration", 3],
+            "Label": ["BENIGN", "Label", "DoS Hulk"],
+        })
+        X, y, labels = _extract(frame)
+        self.assertEqual(list(y), [0, 1])
+        self.assertEqual(list(labels), ["BENIGN", "DoS Hulk"])
+
     def test_cicflowmeter_feature_aliases_are_harmonized(self):
         from release_pipeline import _canonicalize_columns
         older = _canonicalize_columns(pd.DataFrame({
