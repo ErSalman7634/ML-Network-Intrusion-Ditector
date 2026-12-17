@@ -185,3 +185,17 @@ The calibration improved recall but made nearly all benign flows alert. It faile
 Iman Sharafaldin, Arash Habibi Lashkari, and Ali A. Ghorbani, “Toward Generating a New Intrusion Detection Dataset and Intrusion Traffic Characterization,” *International Conference on Information Systems Security and Privacy (ICISSP)*, 2018.
 
 Dataset: [Canadian Institute for Cybersecurity — CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html)
+
+
+## December 17 cross-dataset benchmark outcome
+
+The completed GitHub Actions run [#50043863769](https://github.com/ErSalman7634/ML-Network-Intrusion-Ditector/actions/runs/50043863769) passed its automation steps and uploaded reproducible reports/models, but it did **not** pass release gates. The mixed CIC-IDS2017 + CIC-IDS2018 model achieved:
+
+| Holdout | Attack recall | False-positive rate | Accuracy | Feature coverage |
+|---|---:|---:|---:|---:|
+| CIC-IDS2017 Friday DDoS capture | 64.84% | 0.65% | 79.42% | 60.18% |
+| CIC-IDS2018 Wednesday capture | 100.00% | 86.75% | 44.74% | 33.82% |
+
+The CIC-IDS2018 model caught the sampled attacks only by flagging most benign traffic. CIC-IDS2017 recall also remained below its 95% target. The capture schemas were substantially incomplete relative to the training schema (45 missing features in both holdouts), so these results are not acceptable evidence of cross-dataset generalization. The separate UNSW-NB15 train/test run evaluated all 82,332 test rows and achieved 99.99% attack recall, 42.65% false-positive rate, and 80.83% accuracy; it validates the pipeline on UNSW's own feature schema, not transfer from CIC.
+
+A 90% minimum feature-schema-coverage release gate has now been added. These results fail that gate as well as the recall/FPR gates. The PR remains a research hardening change, not a production release. The next modelling milestone is explicit, semantically verified CICFlowMeter feature harmonization and retraining—not lowering the alert threshold.
