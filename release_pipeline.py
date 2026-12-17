@@ -367,35 +367,105 @@ def train_and_evaluate(args):
     print(json.dumps(report, indent=2))
 
 
+def _iter_csv_chunks(path: Path):
+    """Yield all rows from a bounded local CSV without random subsampling."""
+    path = Path(path)
+    if not path.is_file() or path.suffix.casefold() != ".csv":
+        raise ValueError(f"Expected an existing CSV file: {path}")
+    if path.stat().st_size > MAX_INPUT_BYTES:
+        raise ValueError(f"Input exceeds {MAX_INPUT_BYTES} byte safety limit: {path.name}")
+    total = 0
+    for chunk in pd.read_csv(
+        path, low_memory=False, encoding_errors="replace",
+        chunksize=CSV_CHUNK_ROWS,
+    ):
+        chunk.columns = [str(name).strip() for name in chunk.columns]
+        chunk = chunk.loc[:, ~chunk.columns.duplicated()]
+        if not chunk.empty:
+            total += len(chunk)
+            yield chunk
+    if total == 0:
+        raise ValueError(f"CSV contains no data rows: {path.name}")
+
+
 def infer(args):
     bundle = joblib.load(args.artifact)
     required = {"model", "feature_names", "threshold", "metadata"}
     if not isinstance(bundle, dict) or not required.issubset(bundle):
         raise ValueError("Invalid model artifact bundle.")
-    X, _, raw = _extract(_read_csv(args.input), args.label_column) if args.label_column else _extract_features(_read_csv(args.input))
-    X = X.reindex(columns=bundle["feature_names"])
-    probabilities = bundle["model"].predict_proba(X)[:, 1]
-    threshold = float(bundle["threshold"])
-    predictions = probabilities >= threshold
-    output = pd.DataFrame({
-        "row_number": np.arange(1, len(X) + 1),
-        "attack_probability": probabilities,
-        "prediction": np.where(predictions, "ATTACK", "BENIGN"),
-    })
-    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-    output.to_csv(args.output, index=False)
-    if args.alerts_jsonl:
-        with Path(args.alerts_jsonl).open("a", encoding="utf-8") as stream:
-            for row_number, probability in zip(output.loc[predictions, "row_number"],
-                                               output.loc[predictions, "attack_probability"]):
-                stream.write(json.dumps({
-                    "event": "intrusion_suspected",
-                    "row_number": int(row_number),
-                    "attack_probability": float(probability),
-                    "threshold": threshold,
-                    "model_format_version": bundle["metadata"].get("format_version"),
-                }) + "\n")
-    print(f"Processed {len(output):,} rows; suspected attacks: {int(predictions.sum()):,}")
+
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    alerts_path = Path(args.alerts_jsonl) if args.alerts_jsonl else None
+    if alerts_path:
+        alerts_path.parent.mkdir(parents=True, exist_ok=True)
+
+    output_tmp = None
+    alerts_tmp = None
+    total_rows = 0
+    suspected = 0
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="", dir=output_path.parent,
+            suffix=".tmp", delete=False,
+        ) as output_stream:
+            output_tmp = Path(output_stream.name)
+            if alerts_path:
+                alerts_stream = tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", newline="",
+                    dir=alerts_path.parent, suffix=".tmp", delete=False,
+                )
+                alerts_tmp = Path(alerts_stream.name)
+            else:
+                alerts_stream = None
+            try:
+                threshold = float(bundle["threshold"])
+                for frame in _iter_csv_chunks(args.input):
+                    X, _, _ = (
+                        _extract(frame, args.label_column)
+                        if args.label_column else _extract_features(frame)
+                    )
+                    X = X.reindex(columns=bundle["feature_names"])
+                    probabilities = bundle["model"].predict_proba(X)[:, 1]
+                    predictions = probabilities >= threshold
+                    count = len(X)
+                    first_row = total_rows + 1
+                    output = pd.DataFrame({
+                        "row_number": np.arange(first_row, first_row + count),
+                        "attack_probability": probabilities,
+                        "prediction": np.where(predictions, "ATTACK", "BENIGN"),
+                    })
+                    output.to_csv(output_stream, index=False, header=(total_rows == 0))
+                    if alerts_stream and predictions.any():
+                        for row_number, probability in zip(
+                            output.loc[predictions, "row_number"],
+                            output.loc[predictions, "attack_probability"],
+                        ):
+                            alerts_stream.write(json.dumps({
+                                "event": "intrusion_suspected",
+                                "row_number": int(row_number),
+                                "attack_probability": float(probability),
+                                "threshold": threshold,
+                                "model_format_version": bundle["metadata"].get("format_version"),
+                            }) + "\n")
+                    total_rows += count
+                    suspected += int(predictions.sum())
+            finally:
+                if alerts_stream:
+                    alerts_stream.close()
+        os.replace(output_tmp, output_path)
+        output_tmp = None
+        if alerts_path and alerts_tmp:
+            with alerts_path.open("a", encoding="utf-8") as destination:
+                with alerts_tmp.open("r", encoding="utf-8") as source:
+                    import shutil
+                    shutil.copyfileobj(source, destination)
+    finally:
+        if output_tmp and output_tmp.exists():
+            output_tmp.unlink()
+        if alerts_tmp and alerts_tmp.exists():
+            alerts_tmp.unlink()
+    print(f"Processed {total_rows:,} rows; suspected attacks: {suspected:,}")
 
 
 def _extract_features(frame):
