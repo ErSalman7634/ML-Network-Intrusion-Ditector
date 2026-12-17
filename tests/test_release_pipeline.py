@@ -11,7 +11,7 @@ from release_pipeline import _extract, _select_features, _extract_features
 class ReleasePipelineTests(unittest.TestCase):
     def test_label_cleaning_and_nonfinite_values(self):
         frame = pd.DataFrame({
-            " Flow Duration ": [1, 2, np.inf],
+            " Flow Duration ": [1, np.inf, 3],
             "Label": ["BENIGN", "DoS Hulk", ""],
             "Source IP": ["a", "b", "c"],
         })
