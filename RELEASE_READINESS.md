@@ -73,7 +73,7 @@ A release candidate must satisfy every gate on frozen, independently held-out da
 | False-positive rate on benign traffic, each dataset | <= 1% |
 | Independent datasets | The same candidate model must be evaluated on CIC-IDS2017 + CIC-IDS2018 + at least one additional dataset with documented feature harmonization |
 | Reproducibility | same pinned environment/config produces equivalent metrics and artifact metadata |
-| Inference | schema validation, missing/extra feature handling, bounded input, deterministic output tests |
+| Inference | schema validation, missing/extra feature handling, full-file chunked inference, a 25,000-row latency smoke test, and atomic-output failure-recovery tests |
 | Operational security | authenticated ingestion, encryption in transit/at rest as applicable, access controls, audit logs, retention policy |
 | Reliability | load/latency targets, backpressure, restart/recovery, malformed input, disk-full and dependency-failure tests |
 
