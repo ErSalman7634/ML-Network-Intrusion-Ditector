@@ -24,6 +24,25 @@ class ReleasePipelineTests(unittest.TestCase):
         self.assertNotIn("Source IP", X.columns)
         self.assertTrue(np.isnan(X.iloc[1, 0]))
 
+    def test_training_uses_intersection_of_capture_schemas(self):
+        from release_pipeline import load_training
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pd.DataFrame({
+                "shared": [1, 2, 3, 4],
+                "only_first": [10, 20, 30, 40],
+                "Label": ["BENIGN", "Attack", "BENIGN", "Attack"],
+            }).to_csv(root / "first.csv", index=False)
+            pd.DataFrame({
+                "shared": [5, 6, 7, 8],
+                "only_second": [50, 60, 70, 80],
+                "Label": ["BENIGN", "Attack", "BENIGN", "Attack"],
+            }).to_csv(root / "second.csv", index=False)
+            X, y = load_training(root)
+            self.assertEqual(list(X.columns), ["shared"])
+            self.assertEqual(len(X), 8)
+            self.assertEqual(len(y), 8)
+
     def test_training_only_feature_selection(self):
         train = pd.DataFrame({"useful": [1, 2, 3], "constant": [7, 7, 7],
                               "empty": [np.nan, np.nan, np.nan]})
