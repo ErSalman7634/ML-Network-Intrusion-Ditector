@@ -1,4 +1,4 @@
-name: Cross-dataset intrusion benchmark
+name: Cross-dataset intrusion benchmark (schema intersection and FPR-constrained threshold)
 
 on:
   workflow_dispatch:
