@@ -314,7 +314,7 @@ def train_and_evaluate(args):
         if tmp_path.exists():
             tmp_path.unlink()
     calibration = None
-    if args.calibration_dataset:
+    if getattr(args, "calibration_dataset", None):
         if "=" not in args.calibration_dataset:
             raise ValueError("--calibration-dataset must use NAME=FOLDER.")
         calibration_name, calibration_folder = args.calibration_dataset.split("=", 1)
