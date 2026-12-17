@@ -123,6 +123,8 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertIn("zero_shot_evaluations", report_data)
             self.assertEqual(report_data["threshold_calibration"]["name"], "CIC-IDS2018-calibration")
             self.assertEqual(report_data["threshold_calibration"]["rows"], 20)
+            import joblib
+            self.assertEqual(joblib.load(artifact)["metadata"]["format_version"], 2)
             evaluation = report_data["evaluations"]["CIC-IDS2017"]
             self.assertIn("score_distribution", evaluation)
             self.assertIn("threshold_diagnostics_only", evaluation)
