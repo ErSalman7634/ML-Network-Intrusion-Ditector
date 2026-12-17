@@ -14,6 +14,7 @@ Install dependencies and prepare data folders:
 data/
   cicids2017_train/       # CIC-IDS2017 training captures only
   cicids2017_holdout/     # untouched capture(s), never used for fitting
+  cicids2018_calibration/ # labelled target-domain calibration capture(s), not used for final metrics
   cicids2018_holdout/     # untouched CIC-IDS2018 capture(s)
   unsw_nb15_holdout/      # optional independent dataset
 ```
