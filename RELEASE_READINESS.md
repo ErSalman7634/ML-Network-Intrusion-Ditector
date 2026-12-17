@@ -49,7 +49,7 @@ python release_pipeline.py infer \
   --alerts-jsonl reports/alerts.jsonl
 ```
 
-The optional alert log is local JSONL and records row number, score, and threshold; it deliberately omits raw flow fields. Input is restricted to local CSV files, capped at 8 GiB per file and deterministically sampled to at most 100,000 rows. The current offline inference command uses the same sampler; it is not a full-file streaming inference service. This is **not** live packet capture, a network listener, an alert-delivery service, or automated response. Integrate only with a separately reviewed, authenticated flow exporter and a monitored alert transport before any deployment.
+The optional alert log is local JSONL and records row number, score, and threshold; it deliberately omits raw flow fields. Training and evaluation are restricted to local CSV files capped at 8 GiB per file and deterministically sampled to at most 100,000 rows per file. Offline inference streams the entire input CSV in bounded chunks, so it does not silently truncate a file at the training sample limit. This is **not** live packet capture, a network listener, an alert-delivery service, or automated response. Integrate only with a separately reviewed, authenticated flow exporter and a monitored alert transport before any deployment.
 
 ## Additional independent datasets
 
