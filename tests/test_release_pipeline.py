@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 from pathlib import Path
 
@@ -106,6 +107,32 @@ class ReleasePipelineTests(unittest.TestCase):
             ))
             self.assertEqual(len(pd.read_csv(output)), 2)
             self.assertTrue(alerts.is_file())
+
+    def test_large_csv_uses_deterministic_uniform_sample(self):
+        from release_pipeline import _read_csv
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ordered.csv"
+            pd.DataFrame({"feature": range(20), "Label": ["BENIGN"] * 10 + ["Attack"] * 10}).to_csv(
+                path, index=False
+            )
+            with patch("release_pipeline.MAX_ROWS_PER_FILE", 3), patch(
+                "release_pipeline.CSV_CHUNK_ROWS", 4
+            ):
+                first = _read_csv(path)
+                second = _read_csv(path)
+            self.assertEqual(len(first), 3)
+            self.assertEqual(first["feature"].tolist(), second["feature"].tolist())
+            self.assertEqual(first.attrs["source_rows"], 20)
+            self.assertEqual(first.attrs["sampled_rows"], 3)
+            self.assertIn("uniform random-key sample", first.attrs["sampling_method"])
+            self.assertGreater(max(first["feature"]), 3)
+
+    def test_wilson_interval_bounds(self):
+        from release_pipeline import _wilson_interval
+        interval = _wilson_interval(90, 100)
+        self.assertLessEqual(interval[0], 0.9)
+        self.assertGreaterEqual(interval[1], 0.9)
+        self.assertIsNone(_wilson_interval(0, 0))
 
     def test_rejects_oversized_input(self):
         from release_pipeline import _read_csv, MAX_INPUT_BYTES
