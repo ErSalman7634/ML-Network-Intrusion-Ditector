@@ -26,7 +26,6 @@ from sklearn.metrics import (
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 
-RANDOM_STATE = 42
 MAX_ROWS_PER_FILE = 100_000
 MAX_INPUT_BYTES = 8 * 1024 * 1024 * 1024
 CSV_CHUNK_ROWS = 25_000
