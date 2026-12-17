@@ -175,9 +175,7 @@ def _extract(frame: pd.DataFrame, label_column: str | None = None):
 
 def _clean_features(frame: pd.DataFrame):
     """Preserve numeric and categorical flow fields for fitted preprocessing."""
-    frame = frame.copy()
-    frame.columns = [str(c).strip() for c in frame.columns]
-    frame = frame.loc[:, ~frame.columns.duplicated()]
+    frame = _canonicalize_columns(frame)
     drop = [c for c in frame.columns if c.casefold() in DROP_NAMES]
     X = frame.drop(columns=drop, errors="ignore")
     for column in X.columns:
