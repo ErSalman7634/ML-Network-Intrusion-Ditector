@@ -101,7 +101,9 @@ def split_captures(X: pd.DataFrame, y: pd.Series, groups: pd.Series,
 
 
 def evaluate(data_dir: Path, require_independent: bool = False,
-             holdout_file: str | None = None) -> dict:
+             holdout_file: str | None = None, threshold_beta: float = 2.0) -> dict:
+    if not np.isfinite(threshold_beta) or threshold_beta <= 0:
+        raise ValueError("threshold_beta must be a finite number greater than zero.")
     X, y, groups = load_captures(data_dir)
     X_train, X_test, y_train, y_test, split_description = split_captures(
         X, y, groups, require_independent=require_independent,
@@ -124,10 +126,11 @@ def evaluate(data_dir: Path, require_independent: bool = False,
     threshold_model.fit(X_fit, y_fit)
     validation_scores = threshold_model.predict_proba(X_valid)[:, 1]
     precision_curve, recall_curve, thresholds = precision_recall_curve(y_valid, validation_scores)
-    f1_curve = 2 * precision_curve[:-1] * recall_curve[:-1] / (
-        precision_curve[:-1] + recall_curve[:-1] + 1e-12
+    beta_squared = threshold_beta ** 2
+    fbeta_curve = (1 + beta_squared) * precision_curve[:-1] * recall_curve[:-1] / (
+        beta_squared * precision_curve[:-1] + recall_curve[:-1] + 1e-12
     )
-    best_index = int(np.nanargmax(f1_curve))
+    best_index = int(np.nanargmax(fbeta_curve))
     decision_threshold = float(thresholds[best_index])
 
     # Refit preprocessing and classifier on the complete training partition.
@@ -142,6 +145,7 @@ def evaluate(data_dir: Path, require_independent: bool = False,
         "f1": f1_score(y_test, predictions, zero_division=0),
         "roc_auc": roc_auc_score(y_test, probabilities) if y_test.nunique() == 2 else float("nan"),
         "decision_threshold": decision_threshold,
+        "threshold_beta": threshold_beta,
         "confusion_matrix": confusion_matrix(y_test, predictions, labels=[0, 1]).tolist(),
         "report": classification_report(
             y_test, predictions, labels=[0, 1], target_names=["Benign", "Attack"],
@@ -161,9 +165,11 @@ def main():
                         help="Fail unless the test capture file is separate from training.")
     parser.add_argument("--holdout-file", type=str, default=None,
                         help="Exact capture filename to hold out; defaults to the last sorted filename.")
+    parser.add_argument("--threshold-beta", type=float, default=2.0,
+                        help="Use F-beta on training-only validation data; beta>1 favors attack recall.")
     args = parser.parse_args()
     result = evaluate(args.data_dir, require_independent=args.require_independent,
-                      holdout_file=args.holdout_file)
+                      holdout_file=args.holdout_file, threshold_beta=args.threshold_beta)
     print("\nEvaluation split:", result["split"])
     print(f"Train rows: {result['train_rows']:,} | Test rows: {result['test_rows']:,}")
     for key in ["accuracy", "precision", "recall", "f1", "roc_auc", "decision_threshold"]:
