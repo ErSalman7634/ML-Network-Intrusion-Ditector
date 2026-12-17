@@ -30,7 +30,7 @@ python release_pipeline.py train-evaluate \
   --report reports/release_evaluation.json
 ```
 
-Repeat `--test-dataset NAME=FOLDER` for every independent dataset. Each CSV must contain a `Label` or `Class` column; use `--label-column` when a dataset uses a different name. Feature columns are aligned to the training schema; absent target features become missing and are imputed by the training-fitted pipeline. This is a baseline harmonization strategy, not proof that semantically different features are equivalent. Confirm feature definitions/units before interpreting results.
+Repeat `--test-dataset NAME=FOLDER` for every independent dataset. Each CSV must contain a `Label` or `Class` column; use `--label-column` when a dataset uses a different name. UNSW-NB15 files with numeric `label` values (0=benign, 1=attack) are handled explicitly; when `attack_cat` is present it is retained for per-category reporting and excluded from model features. Other datasets with numeric targets must be checked against their source documentation before evaluation. Feature columns are aligned to the training schema; absent target features become missing and are imputed by the training-fitted pipeline. This is a baseline harmonization strategy, not proof that semantically different features are equivalent. Confirm feature definitions/units before interpreting results.
 
 The report includes binary metrics, confusion matrices, per-attack-label counts, missed detections, and per-category recall. Attack labels are preserved for reporting while the model remains binary (Benign vs Attack). It does not provide reliable multiclass attack-family classification.
 
