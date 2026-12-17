@@ -72,13 +72,13 @@ class LiveServiceEndToEnd(unittest.TestCase):
             ], check=True, capture_output=True)
 
             # Deterministic test-only model; no production data or credentials.
-            x = np.array([[0, 0], [0.1, 0], [10, 10], [10.1, 10]])
+            x = np.array([[53, 0], [80, 0.1], [443, 10000], [8080, 12000]])
             y = np.array([0, 0, 1, 1])
             model = LogisticRegression(random_state=7).fit(x, y)
             artifact = work / "test-model.joblib"
             joblib.dump({
                 "model": model,
-                "feature_names": ["feature_a", "feature_b"],
+                "feature_names": ["Destination Port", "Flow Bytes/s"],
                 "threshold": 0.5,
             }, artifact)
 
@@ -117,7 +117,8 @@ class LiveServiceEndToEnd(unittest.TestCase):
 
             def send(token_value, feature_value):
                 payload = json.dumps({"flows": [{
-                    "feature_a": feature_value, "feature_b": feature_value
+                    "Destination Port": 443 if feature_value > 1 else 53,
+                    "Flow Bytes/s": feature_value
                 }]}).encode()
                 request = Request(endpoint, data=payload, method="POST", headers={
                     "Authorization": "Bearer " + token_value,
