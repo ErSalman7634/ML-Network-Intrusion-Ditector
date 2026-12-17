@@ -86,8 +86,9 @@ class LiveServiceEndToEnd(unittest.TestCase):
             TestWebhookHandler.state = state
             webhook = HTTPServer(("127.0.0.1", 0), TestWebhookHandler)
             webhook_port = webhook.server_address[1]
-            webhook.socket = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            webhook.socket.load_cert_chain(str(cert), str(key))
+            webhook_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            webhook_context.load_cert_chain(str(cert), str(key))
+            webhook.socket = webhook_context.wrap_socket(webhook.socket, server_side=True)
             webhook_thread = threading.Thread(target=webhook.serve_forever, daemon=True)
             webhook_thread.start()
 
