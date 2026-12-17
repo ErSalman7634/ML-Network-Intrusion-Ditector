@@ -27,7 +27,7 @@ jobs:
       - name: Download CIC-IDS2017 training and capture holdout
         run: |
           set -euo pipefail
-          mkdir -p data/cicids2017_train data/cicids2017_holdout data/cicids2018_calibration data/cicids2018_holdout data/unsw_nb15_train data/unsw_nb15_test reports
+          mkdir -p data/cicids2017_train data/cicids2017_holdout data/cicids2018_train data/cicids2018_calibration data/cicids2018_holdout data/unsw_nb15_train data/unsw_nb15_test reports
           base="https://huggingface.co/datasets/c01dsnap/CIC-IDS2017/resolve/main"
           curl -fL --retry 5 --retry-all-errors "$base/Tuesday-WorkingHours.pcap_ISCX.csv" -o data/cicids2017_train/tuesday.csv
           curl -fL --retry 5 --retry-all-errors "$base/Wednesday-workingHours.pcap_ISCX.csv" -o data/cicids2017_train/wednesday.csv
@@ -65,6 +65,7 @@ jobs:
           {
             echo "CIC-IDS2017 source: https://huggingface.co/datasets/c01dsnap/CIC-IDS2017"
             echo "CIC-IDS2018 official source: https://www.unb.ca/cic/datasets/ids-2018.html"
+            echo "CIC-IDS2018 separate training capture: Thursday-15-02-2018 (not used for calibration or final holdout)"
             echo "CIC-IDS2018 AWS bucket: s3://cse-cic-ids2018/Processed Traffic Data for ML Algorithms/"
             echo "UNSW-NB15 original source: https://research.unsw.edu.au/projects/unsw-nb15-dataset"
             echo "UNSW-NB15 pinned public mirror: https://huggingface.co/datasets/Mouwiya/UNSW-NB15-small/tree/6f5f54594dfc80c84264aec4c7cc3d9b162f1e2f"
