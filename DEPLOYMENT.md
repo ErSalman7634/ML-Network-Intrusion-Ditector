@@ -57,3 +57,21 @@ Each request is limited to 1 MiB and 100 flows. The service has a bounded concur
 The cross-dataset run #50111823501 did not pass: CIC-IDS2017 holdout false-positive rate was 3.63% (target <=1%); CIC-IDS2018 was 0.28%. CIC attack recall was 99.94% and 100%, respectively, with 100% reported feature coverage. The mixed model report also marks the additional-independent-dataset and operational-security gates as failed. The separate UNSW-NB15 run is a within-UNSW benchmark, not cross-dataset transfer evidence.
 
 This integration does not change the model release status. Do not deploy for production decisions until model-quality gates and the real deployment tests above pass.
+
+
+## Deployment preparation for a user-supplied host (not yet deployed)
+
+The actual target host has not been identified or made accessible. The following is a host-neutral preparation checklist; it is not evidence of a live deployment. Adapt service management, firewall, secret storage, and monitoring to the selected provider/OS.
+
+1. Provision a dedicated, supported 64-bit Linux host or VM in a private network. Do not expose the ingestion port directly to the public internet.
+2. Create a non-root service account and a dedicated application directory. Install the repository's pinned Python dependencies in an isolated virtual environment; do not run from a developer account.
+3. Transfer the reviewed application code and a trusted, checksum-verified model artifact. Joblib files must be treated as executable trusted input.
+4. Configure the bearer token, optional webhook HMAC secret, webhook URL, and TLS certificate/key through the host's secret manager or protected environment file. Never commit secrets or paste them into chat.
+5. Configure the service under the host's supervisor (for Linux, systemd), with restart policy, least privilege, resource limits, protected logs, and a private spool directory. Restrict ingress to the approved flow producer and egress to the alert destination.
+6. Validate TLS, authentication failures, token rotation, request-size and batch limits, schema rejection, alert signatures, duplicate/idempotency behavior, webhook outage, spool permissions, disk-full behavior, restart recovery, and delivery replay.
+7. Run an isolated synthetic test, then a passive shadow pilot with a known-good flow exporter. Measure sustained throughput, p50/p95/p99 latency, CPU/memory/disk, queue/backpressure, packet/flow loss upstream, and recovery after host/network failures.
+8. Keep alerting passive and human-reviewed. Do not enable traffic blocking or automated response.
+
+Before a real test, the owner must supply the host/provider and OS, an authorized deployment route (for example SSH through a controlled session or an approved deployment agent), the flow exporter and exact feature schema/version, and the alert destination. Provide access through the platform's secure connection mechanism; do not send passwords, private keys, API tokens, or webhook secrets in this conversation. If any of these are unavailable, only offline checks can be claimed.
+
+The service consumes already-aggregated CICFlowMeter-compatible flow JSON. It does not capture raw packets and does not convert arbitrary Zeek `conn.log` or NetFlow/IPFIX records. A validated exporter/adapter is a prerequisite. The current webhook sender is synchronous; failures are left in the local spool and require monitored replay. A durable retry worker and end-to-end SIEM delivery guarantee are not implemented.
