@@ -1,0 +1,293 @@
+"""Cross-dataset training, evaluation, and offline inference utilities.
+
+This module intentionally consumes flow CSV files only. It does not capture packets,
+open sockets, or block traffic. Train on CIC-IDS2017 and evaluate on untouched,
+separately stored datasets/captures.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import tempfile
+import time
+
+import joblib
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.metrics import (
+    accuracy_score, classification_report, confusion_matrix, f1_score,
+    precision_score, recall_score, roc_auc_score, precision_recall_curve,
+)
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+
+RANDOM_STATE = 42
+MAX_ROWS_PER_FILE = 100_000
+MAX_INPUT_BYTES = 256 * 1024 * 1024
+DROP_NAMES = {"flow id", "source ip", "destination ip", "timestamp",
+              "src ip", "dst ip", "srcip", "dstip"}
+
+
+def _read_csv(path: Path) -> pd.DataFrame:
+    path = Path(path)
+    if not path.is_file() or path.suffix.casefold() != ".csv":
+        raise ValueError(f"Expected an existing CSV file: {path}")
+    if path.stat().st_size > MAX_INPUT_BYTES:
+        raise ValueError(f"Input exceeds {MAX_INPUT_BYTES} byte safety limit: {path.name}")
+    return pd.read_csv(path, low_memory=False, encoding_errors="replace",
+                       nrows=MAX_ROWS_PER_FILE)
+
+
+def _extract(frame: pd.DataFrame, label_column: str | None = None):
+    frame = frame.copy()
+    frame.columns = [str(c).strip() for c in frame.columns]
+    frame = frame.loc[:, ~frame.columns.duplicated()]
+    labels = {str(c).casefold(): c for c in frame.columns}
+    label_col = label_column or labels.get("label") or labels.get("class")
+    if label_col not in frame.columns:
+        raise ValueError("CSV must contain Label/Class or pass --label-column.")
+    raw_labels = frame.pop(label_col).astype("string").str.strip()
+    valid = raw_labels.notna() & raw_labels.ne("")
+    frame, raw_labels = frame.loc[valid], raw_labels.loc[valid]
+    y = (raw_labels.str.casefold() != "benign").astype("int8")
+    drop = [c for c in frame.columns if c.casefold() in DROP_NAMES]
+    X = frame.drop(columns=drop, errors="ignore").apply(pd.to_numeric, errors="coerce")
+    X = X.replace([np.inf, -np.inf], np.nan)
+    return X, y, raw_labels
+
+
+def load_training(folder: Path):
+    files = sorted(Path(folder).glob("*.csv"))
+    if not files:
+        raise FileNotFoundError(f"No CSV files found in {folder}")
+    xs, ys = [], []
+    for path in files:
+        X, y, _ = _extract(_read_csv(path))
+        if y.nunique() < 2:
+            print(f"Skipping single-class training capture: {path.name}")
+            continue
+        xs.append(X.reset_index(drop=True))
+        ys.append(y.reset_index(drop=True))
+    if not xs:
+        raise ValueError("Training folder has no capture containing both benign and attack rows.")
+    X = pd.concat(xs, ignore_index=True, sort=False)
+    y = pd.concat(ys, ignore_index=True)
+    if y.value_counts().min() < 2:
+        raise ValueError("Need at least two rows from each binary class.")
+    return X, y
+
+
+def _select_features(train: pd.DataFrame, other: pd.DataFrame):
+    cols = train.columns[train.notna().any(axis=0)]
+    train = train.loc[:, cols]
+    other = other.reindex(columns=cols)
+    cols = train.columns[train.nunique(dropna=True) > 1]
+    train, other = train.loc[:, cols], other.reindex(columns=cols)
+    if train.shape[1] == 0:
+        raise ValueError("No variable numeric features available in training data.")
+    return train, other
+
+
+def _new_model():
+    return Pipeline([
+        ("imputer", SimpleImputer(strategy="median", keep_empty_features=False)),
+        ("classifier", RandomForestClassifier(
+            n_estimators=250, class_weight="balanced_subsample",
+            random_state=RANDOM_STATE, n_jobs=-1, min_samples_leaf=2,
+        )),
+    ])
+
+
+def _threshold_from_validation(X, y, beta: float):
+    X_fit, X_val, y_fit, y_val = train_test_split(
+        X, y, test_size=0.20, random_state=RANDOM_STATE, stratify=y
+    )
+    X_fit, X_val = _select_features(X_fit, X_val)
+    model = _new_model()
+    model.fit(X_fit, y_fit)
+    scores = model.predict_proba(X_val)[:, 1]
+    precision, recall, thresholds = precision_recall_curve(y_val, scores)
+    b2 = beta * beta
+    fbeta = (1 + b2) * precision[:-1] * recall[:-1] / (
+        b2 * precision[:-1] + recall[:-1] + 1e-12
+    )
+    if not len(thresholds) or not np.isfinite(fbeta).any():
+        raise ValueError("Unable to select a threshold from the training validation split.")
+    return float(thresholds[int(np.nanargmax(fbeta))])
+
+
+def evaluate_dataset(model, feature_names, threshold, folder: Path, label_column=None):
+    files = sorted(Path(folder).glob("*.csv"))
+    if not files:
+        raise FileNotFoundError(f"No evaluation CSV files found in {folder}")
+    actual, predicted, scores, labels = [], [], [], []
+    for path in files:
+        X, y, raw = _extract(_read_csv(path), label_column)
+        X = X.reindex(columns=feature_names)
+        proba = model.predict_proba(X)[:, 1]
+        pred = (proba >= threshold).astype("int8")
+        actual.extend(y.tolist())
+        predicted.extend(pred.tolist())
+        scores.extend(proba.tolist())
+        labels.extend(raw.astype(str).tolist())
+    y_true, y_pred = np.asarray(actual), np.asarray(predicted)
+    report = {
+        "rows": int(len(y_true)),
+        "accuracy": float(accuracy_score(y_true, y_pred)),
+        "attack_precision": float(precision_score(y_true, y_pred, zero_division=0)),
+        "attack_recall": float(recall_score(y_true, y_pred, zero_division=0)),
+        "attack_f1": float(f1_score(y_true, y_pred, zero_division=0)),
+        "confusion_matrix_labels_benign_attack": confusion_matrix(
+            y_true, y_pred, labels=[0, 1]).tolist(),
+        "classification_report": classification_report(
+            y_true, y_pred, labels=[0, 1], target_names=["Benign", "Attack"],
+            zero_division=0, output_dict=True),
+        "attack_categories": {},
+    }
+    if len(np.unique(y_true)) == 2:
+        report["roc_auc"] = float(roc_auc_score(y_true, scores))
+    for category in sorted(set(labels), key=str.casefold):
+        if category.casefold() == "benign":
+            continue
+        mask = np.asarray([v == category for v in labels])
+        report["attack_categories"][category] = {
+            "rows": int(mask.sum()),
+            "detected": int(y_pred[mask].sum()),
+            "missed": int((1 - y_pred[mask]).sum()),
+            "recall": float(y_pred[mask].mean()) if mask.any() else None,
+        }
+    return report
+
+
+def train_and_evaluate(args):
+    if not math.isfinite(args.threshold_beta) or args.threshold_beta <= 0:
+        raise ValueError("--threshold-beta must be finite and greater than zero.")
+    X, y = load_training(args.train_dir)
+    threshold = _threshold_from_validation(X, y, args.threshold_beta)
+    X_train, _ = _select_features(X, X)
+    model = _new_model()
+    model.fit(X_train, y)
+    bundle = {
+        "model": model,
+        "feature_names": list(X_train.columns),
+        "threshold": threshold,
+        "metadata": {
+            "format_version": 1,
+            "training_dataset": "CIC-IDS2017 (user-supplied capture files)",
+            "threshold_beta": args.threshold_beta,
+            "random_state": RANDOM_STATE,
+            "trained_utc_epoch": int(time.time()),
+            "warning": "Research artifact; validate on independent data before operational use.",
+        },
+    }
+    artifact = Path(args.artifact)
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=artifact.parent, suffix=".tmp", delete=False) as tmp:
+        tmp_path = Path(tmp.name)
+    try:
+        joblib.dump(bundle, tmp_path)
+        os.replace(tmp_path, artifact)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
+    results = {}
+    for spec in args.test_dataset:
+        if "=" not in spec:
+            raise ValueError("Each --test-dataset must use NAME=FOLDER.")
+        name, folder = spec.split("=", 1)
+        if not name.strip():
+            raise ValueError("Dataset name cannot be empty.")
+        results[name] = evaluate_dataset(
+            model, bundle["feature_names"], threshold, Path(folder), args.label_column
+        )
+    report = {
+        "artifact": str(artifact),
+        "threshold": threshold,
+        "training_rows": int(len(y)),
+        "training_attack_rows": int(y.sum()),
+        "training_benign_rows": int((y == 0).sum()),
+        "evaluations": results,
+        "release_status": "NOT_APPROVED",
+        "release_note": "Do not approve if any required independent dataset fails the release gates.",
+    }
+    Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.report).write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps(report, indent=2))
+
+
+def infer(args):
+    bundle = joblib.load(args.artifact)
+    required = {"model", "feature_names", "threshold", "metadata"}
+    if not isinstance(bundle, dict) or not required.issubset(bundle):
+        raise ValueError("Invalid model artifact bundle.")
+    X, _, raw = _extract(_read_csv(args.input), args.label_column) if args.label_column else _extract_features(_read_csv(args.input))
+    X = X.reindex(columns=bundle["feature_names"])
+    probabilities = bundle["model"].predict_proba(X)[:, 1]
+    threshold = float(bundle["threshold"])
+    predictions = probabilities >= threshold
+    output = pd.DataFrame({
+        "row_number": np.arange(1, len(X) + 1),
+        "attack_probability": probabilities,
+        "prediction": np.where(predictions, "ATTACK", "BENIGN"),
+    })
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+    output.to_csv(args.output, index=False)
+    if args.alerts_jsonl:
+        with Path(args.alerts_jsonl).open("a", encoding="utf-8") as stream:
+            for row_number, probability in zip(output.loc[predictions, "row_number"],
+                                               output.loc[predictions, "attack_probability"]):
+                stream.write(json.dumps({
+                    "event": "intrusion_suspected",
+                    "row_number": int(row_number),
+                    "attack_probability": float(probability),
+                    "threshold": threshold,
+                    "model_format_version": bundle["metadata"].get("format_version"),
+                }) + "\n")
+    print(f"Processed {len(output):,} rows; suspected attacks: {int(predictions.sum()):,}")
+
+
+def _extract_features(frame):
+    frame = frame.copy()
+    frame.columns = [str(c).strip() for c in frame.columns]
+    frame = frame.loc[:, ~frame.columns.duplicated()]
+    drop = [c for c in frame.columns if c.casefold() in DROP_NAMES]
+    X = frame.drop(columns=drop, errors="ignore").apply(pd.to_numeric, errors="coerce")
+    X = X.replace([np.inf, -np.inf], np.nan)
+    if X.empty:
+        raise ValueError("Inference CSV contains no numeric feature columns.")
+    return X, None, None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    train = sub.add_parser("train-evaluate")
+    train.add_argument("--train-dir", type=Path, required=True,
+                       help="CIC-IDS2017 training capture CSV folder.")
+    train.add_argument("--test-dataset", action="append", required=True,
+                       help="Independent evaluation dataset as NAME=FOLDER; repeat for each dataset.")
+    train.add_argument("--artifact", type=Path, default=Path("artifacts/intrusion_model.joblib"))
+    train.add_argument("--report", type=Path, default=Path("reports/release_evaluation.json"))
+    train.add_argument("--threshold-beta", type=float, default=5.0)
+    train.add_argument("--label-column", default=None)
+    train.set_defaults(func=train_and_evaluate)
+    predict = sub.add_parser("infer")
+    predict.add_argument("--artifact", type=Path, required=True)
+    predict.add_argument("--input", type=Path, required=True, help="Local flow CSV; no live packet capture.")
+    predict.add_argument("--output", type=Path, default=Path("predictions.csv"))
+    predict.add_argument("--alerts-jsonl", type=Path, default=None,
+                         help="Optional append-only local alert log; contains row IDs, not raw flow fields.")
+    predict.add_argument("--label-column", default=None,
+                         help="Only for labelled test CSVs; normally omit for inference.")
+    predict.set_defaults(func=infer)
+    args = parser.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()
