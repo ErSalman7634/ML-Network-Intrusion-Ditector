@@ -40,7 +40,7 @@ jobs:
           python ML_Network_Intrusion_Detector.py --data-dir data --require-independent --holdout-file Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv > cic-ids2017-evaluation.txt 2>&1
           cat cic-ids2017-evaluation.txt
       - name: Save evaluation report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cic-ids2017-independent-evaluation
           path: cic-ids2017-evaluation.txt
