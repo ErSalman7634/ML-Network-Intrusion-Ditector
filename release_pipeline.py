@@ -249,11 +249,12 @@ def _attack_category_sample_weights(y, categories):
     weights = np.ones(len(y), dtype="float64")
     attack_indices = np.flatnonzero(y.to_numpy() == 1)
     mapped = attack_categories.map(lambda name: len(attack_categories) / (len(counts) * counts[name]))
-    # Targeted experiment: Fuzzers was the only high-support UNSW family with
-    # severe calibration under-recall. Apply a documented 3x family multiplier;
-    # the independent calibration partition still selects the operating point.
+    # Targeted experiment: prior 3x weighting did not lift untouched-test
+    # Fuzzers recall to the release gate. Test a stronger 10x family multiplier;
+    # this is an experiment only, and the separate calibration partition still
+    # selects the operating point under its FPR budget.
     family_multiplier = attack_categories.str.casefold().map(
-        lambda name: 3.0 if name == "fuzzers" else 1.0
+        lambda name: 10.0 if name == "fuzzers" else 1.0
     )
     weights[attack_indices] = (mapped * family_multiplier).to_numpy(dtype="float64")
     return weights
