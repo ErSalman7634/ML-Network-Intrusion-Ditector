@@ -71,15 +71,29 @@ jobs:
           } > reports/dataset-provenance.txt
       - name: Run release pipeline unit tests
         run: python -m unittest discover -s tests -p "test_release_pipeline.py" -v
-      - name: Run independent cross-dataset benchmark
+      - name: Run CIC-IDS2017-only baseline
         run: |
           python release_pipeline.py train-evaluate \
             --train-dir data/cicids2017_train \
             --test-dataset CIC-IDS2017=data/cicids2017_holdout \
             --test-dataset CIC-IDS2018=data/cicids2018_holdout \
-            --calibration-dataset CIC-IDS2018-calibration=data/cicids2018_calibration \
-            --artifact artifacts/intrusion_model.joblib \
-            --report reports/cross-dataset-evaluation.json \
+            --artifact artifacts/cic17-only-baseline.joblib \
+            --report reports/cic17-only-baseline.json \
+            --threshold-beta 5
+      - name: Build mixed CIC-IDS2017 plus CIC-IDS2018 training set
+        run: |
+          set -euo pipefail
+          mkdir -p data/mixed_cic_train
+          cp data/cicids2017_train/*.csv data/mixed_cic_train/
+          cp data/cicids2018_calibration/*.csv data/mixed_cic_train/
+      - name: Evaluate mixed-dataset model on untouched captures
+        run: |
+          python release_pipeline.py train-evaluate \
+            --train-dir data/mixed_cic_train \
+            --test-dataset CIC-IDS2017=data/cicids2017_holdout \
+            --test-dataset CIC-IDS2018=data/cicids2018_holdout \
+            --artifact artifacts/mixed_cic17_cic18_model.joblib \
+            --report reports/mixed-cic17-cic18-evaluation.json \
             --threshold-beta 5
       - name: Run separate UNSW-NB15 official train/test benchmark
         run: |
