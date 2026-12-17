@@ -636,10 +636,18 @@ def _release_gate_results(evaluations):
                     "support": metrics["rows"],
                     "passed": bool(recall is not None and recall >= 0.85),
                 }
+    # The third dataset must be evaluated by this same fitted model.
+    # A separate UNSW-trained model does not prove CIC-to-UNSW generalization.
+    normalized_names = {name.casefold() for name in evaluations}
     required_names = {"cic-ids2017", "cic-ids2018"}
-    has_additional = any(name.casefold() not in required_names for name in evaluations)
+    has_additional = (
+        required_names.issubset(normalized_names)
+        and any(name not in required_names for name in normalized_names)
+    )
     gates["additional_independent_dataset"] = {
-        "required": True, "observed": has_additional, "passed": has_additional,
+        "required": "same candidate model evaluated on CIC-IDS2017, CIC-IDS2018, and an additional dataset",
+        "observed": has_additional,
+        "passed": has_additional,
     }
     gates["operational_security_and_reliability"] = {
         "required": "separately validated before production",
