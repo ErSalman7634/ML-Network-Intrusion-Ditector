@@ -140,9 +140,11 @@ class ReleasePipelineTests(unittest.TestCase):
             train_dir = root / "train"
             test_dir = root / "test"
             calibration_dir = root / "calibration"
+            calibration2_dir = root / "calibration2"
             train_dir.mkdir()
             test_dir.mkdir()
             calibration_dir.mkdir()
+            calibration2_dir.mkdir()
 
             train = pd.DataFrame({
                 "Flow Duration": list(range(100)),
@@ -157,6 +159,7 @@ class ReleasePipelineTests(unittest.TestCase):
             train.to_csv(train_dir / "train.csv", index=False)
             test.to_csv(test_dir / "test.csv", index=False)
             test.to_csv(calibration_dir / "calibration.csv", index=False)
+            test.to_csv(calibration2_dir / "calibration.csv", index=False)
 
             artifact = root / "model.joblib"
             report = root / "report.json"
@@ -166,7 +169,10 @@ class ReleasePipelineTests(unittest.TestCase):
                 artifact=artifact,
                 report=report,
                 test_dataset=[f"CIC-IDS2017={test_dir}"],
-                calibration_dataset=f"CIC-IDS2018-calibration={calibration_dir}",
+                calibration_dataset=[
+                    f"CIC-IDS2018-calibration={calibration_dir}",
+                    f"CIC-IDS2017-calibration={calibration2_dir}",
+                ],
                 label_column=None,
             ))
             self.assertTrue(artifact.is_file())
@@ -174,8 +180,9 @@ class ReleasePipelineTests(unittest.TestCase):
             import json
             report_data = json.loads(report.read_text(encoding="utf-8"))
             self.assertIn("zero_shot_evaluations", report_data)
-            self.assertEqual(report_data["threshold_calibration"]["name"], "CIC-IDS2018-calibration")
-            self.assertEqual(report_data["threshold_calibration"]["rows"], 20)
+            self.assertEqual(report_data["threshold_calibration"]["name"], "multi-domain calibration")
+            self.assertEqual(len(report_data["threshold_calibration"]["datasets"]), 2)
+            self.assertEqual(report_data["threshold_calibration"]["selected_threshold"], report_data["threshold"])
             import joblib
             self.assertEqual(joblib.load(artifact)["metadata"]["format_version"], 2)
             evaluation = report_data["evaluations"]["CIC-IDS2017"]
