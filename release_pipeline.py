@@ -149,6 +149,19 @@ def load_training(folder: Path):
         ys.append(y.reset_index(drop=True))
     if not xs:
         raise ValueError("Training folder has no capture containing both benign and attack rows.")
+
+    # Use only features present in every training capture. Concatenating a
+    # union of CICFlowMeter schemas lets capture-specific columns act as
+    # dataset fingerprints; absent columns are then imputed and can dominate
+    # predictions on a different capture/day. Preserve the first capture's
+    # column order for deterministic model artifacts.
+    common = set(xs[0].columns)
+    for frame in xs[1:]:
+        common.intersection_update(frame.columns)
+    common_columns = [column for column in xs[0].columns if column in common]
+    if not common_columns:
+        raise ValueError("Training captures have no common feature columns after cleaning.")
+    xs = [frame.reindex(columns=common_columns) for frame in xs]
     X = pd.concat(xs, ignore_index=True, sort=False)
     y = pd.concat(ys, ignore_index=True)
     if y.value_counts().min() < 2:
