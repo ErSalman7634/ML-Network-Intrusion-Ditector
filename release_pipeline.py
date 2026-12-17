@@ -151,7 +151,13 @@ def _extract(frame: pd.DataFrame, label_column: str | None = None):
     categories = None
     if category_col is not None and category_col in frame.columns:
         categories = frame.pop(category_col).astype("string").str.strip()
-    valid = raw_labels.notna() & raw_labels.ne("")
+    # CICFlowMeter exports can contain repeated header rows inside the CSV.
+    # Treating the literal value "Label" as an attack would contaminate training.
+    valid = (
+        raw_labels.notna()
+        & raw_labels.ne("")
+        & ~raw_labels.str.casefold().isin({"label", "class"})
+    )
     frame, raw_labels = frame.loc[valid], raw_labels.loc[valid]
     if categories is not None:
         categories = categories.loc[valid]
