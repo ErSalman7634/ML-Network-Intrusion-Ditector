@@ -195,6 +195,7 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertIn("threshold_diagnostics_only", evaluation)
             self.assertIn("feature_coverage", evaluation["file_sampling"][0])
             self.assertIn("release_gates", report_data)
+            self.assertIn("training_attack_family_feature_diagnostics", report_data)
             self.assertFalse(report_data["release_gates_passed"])
             self.assertFalse(report_data["release_gates"]["operational_security_and_reliability"]["passed"])
 
@@ -315,14 +316,17 @@ class ReleasePipelineTests(unittest.TestCase):
         categories = ["BENIGN", "BENIGN", "Fuzzers", "Fuzzers", "DoS", "DoS"]
         weights = _attack_category_sample_weights(y, categories)
         self.assertTrue(np.allclose(weights[:2], 1.0))
-        # Fuzzers receive a 10x experimental multiplier; non-targeted family
-        # weights remain equal after the base category balancing.
-        self.assertAlmostEqual(weights[2], 10.0 * weights[4])
-        self.assertAlmostEqual(weights[3], 10.0 * weights[5])
+        # Fuzzers receive 3x and Shellcode 2x experimental multipliers.
+        self.assertAlmostEqual(weights[2], 3.0 * weights[4])
+        self.assertAlmostEqual(weights[3], 3.0 * weights[5])
         y_fuzz = np.array([0, 1, 1, 1, 1])
         cats_fuzz = ["BENIGN", "Fuzzers", "Fuzzers", "DoS", "DoS"]
         fuzz_weights = _attack_category_sample_weights(y_fuzz, cats_fuzz)
-        self.assertAlmostEqual(fuzz_weights[1], 10.0 * fuzz_weights[3])
+        self.assertAlmostEqual(fuzz_weights[1], 3.0 * fuzz_weights[3])
+        y_shell = np.array([0, 1, 1, 1, 1])
+        cats_shell = ["BENIGN", "Shellcode", "Shellcode", "DoS", "DoS"]
+        shell_weights = _attack_category_sample_weights(y_shell, cats_shell)
+        self.assertAlmostEqual(shell_weights[1], 2.0 * shell_weights[3])
 
     def test_attack_family_diagnostics_use_only_supplied_training_rows(self):
         from release_pipeline import _attack_family_feature_diagnostics
