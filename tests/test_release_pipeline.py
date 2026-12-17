@@ -62,8 +62,10 @@ class ReleasePipelineTests(unittest.TestCase):
             root = Path(directory)
             train_dir = root / "train"
             test_dir = root / "test"
+            calibration_dir = root / "calibration"
             train_dir.mkdir()
             test_dir.mkdir()
+            calibration_dir.mkdir()
 
             train = pd.DataFrame({
                 "Flow Duration": list(range(100)),
@@ -77,6 +79,7 @@ class ReleasePipelineTests(unittest.TestCase):
             })
             train.to_csv(train_dir / "train.csv", index=False)
             test.to_csv(test_dir / "test.csv", index=False)
+            test.to_csv(calibration_dir / "calibration.csv", index=False)
 
             artifact = root / "model.joblib"
             report = root / "report.json"
@@ -86,10 +89,16 @@ class ReleasePipelineTests(unittest.TestCase):
                 artifact=artifact,
                 report=report,
                 test_dataset=[f"CIC-IDS2017={test_dir}"],
+                calibration_dataset=f"CIC-IDS2018-calibration={calibration_dir}",
                 label_column=None,
             ))
             self.assertTrue(artifact.is_file())
             self.assertTrue(report.is_file())
+            import json
+            report_data = json.loads(report.read_text(encoding="utf-8"))
+            self.assertIn("zero_shot_evaluations", report_data)
+            self.assertEqual(report_data["threshold_calibration"]["name"], "CIC-IDS2018-calibration")
+            self.assertEqual(report_data["threshold_calibration"]["rows"], 20)
 
             inference_input = root / "unlabelled.csv"
             pd.DataFrame({
