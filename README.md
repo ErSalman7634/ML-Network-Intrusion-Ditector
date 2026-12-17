@@ -141,6 +141,22 @@ The December 17, 2026 GitHub Actions rerun used Tuesday and Wednesday captures f
 
 This is a real independent capture-file result, but attack recall remains below the proposed 95% CIC-IDS2017 release gate. It is not production approval. [Open the December 17 benchmark run](https://github.com/ErSalman7634/ML-Network-Intrusion-Ditector/actions/runs/50040264368).
 
+## Cross-dataset generalization: initial zero-shot CIC-IDS2018 result
+
+A December 17, 2026 automated benchmark trained on CIC-IDS2017 and evaluated on a separate CIC-IDS2018 capture (100,000 uniformly sampled flows). With the training-derived decision threshold:
+
+| Metric | CIC-IDS2018 |
+|---|---:|
+| Accuracy | 42.69% |
+| Attack precision | 0.00% |
+| Attack recall | 0.00% |
+| Attack F1 | 0.00% |
+| ROC-AUC | 94.81% |
+| False-positive rate | 0.00% |
+| Missed attacks | 57,311 / 57,311 |
+
+The model assigned every sampled flow to benign at this threshold. The ROC-AUC indicates useful score ranking, but the deployed operating threshold did not transfer. This is a **release-blocking failure**, not a passing result. The updated workflow now uses a separate CIC-IDS2018 calibration capture (Friday 16 February) and an untouched CIC-IDS2018 test capture (Wednesday 14 February), reporting both zero-shot and calibrated results. Calibration results must not be described as zero-shot generalization.
+
 ## Important limitations and future improvements
 
 - CIC-IDS2017 is a benchmark dataset from 2017; its traffic may not represent modern networks.
