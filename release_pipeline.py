@@ -539,17 +539,38 @@ def train_and_evaluate(args):
         if tmp_path.exists():
             tmp_path.unlink()
     calibration = None
-    if getattr(args, "calibration_dataset", None):
-        if "=" not in args.calibration_dataset:
-            raise ValueError("--calibration-dataset must use NAME=FOLDER.")
-        calibration_name, calibration_folder = args.calibration_dataset.split("=", 1)
-        if not calibration_name.strip():
-            raise ValueError("Calibration dataset name cannot be empty.")
-        threshold, calibration = _threshold_from_calibration(
-            model, bundle["feature_names"], Path(calibration_folder),
-            args.threshold_beta, args.label_column,
-        )
-        calibration["name"] = calibration_name
+    calibration_specs = getattr(args, "calibration_dataset", None)
+    if calibration_specs:
+        if isinstance(calibration_specs, str):
+            calibration_specs = [calibration_specs]
+        calibration_results = []
+        calibration_thresholds = []
+        for spec in calibration_specs:
+            if "=" not in spec:
+                raise ValueError("--calibration-dataset must use NAME=FOLDER.")
+            calibration_name, calibration_folder = spec.split("=", 1)
+            if not calibration_name.strip():
+                raise ValueError("Calibration dataset name cannot be empty.")
+            domain_threshold, domain_report = _threshold_from_calibration(
+                model, bundle["feature_names"], Path(calibration_folder),
+                args.threshold_beta, args.label_column,
+            )
+            domain_report["name"] = calibration_name
+            calibration_thresholds.append(domain_threshold)
+            calibration_results.append(domain_report)
+        # A single global threshold must satisfy the FPR budget on every
+        # independent calibration domain. Taking the maximum is conservative.
+        threshold = float(max(calibration_thresholds))
+        if len(calibration_results) == 1:
+            calibration = calibration_results[0]
+        else:
+            calibration = {
+                "name": "multi-domain calibration",
+                "method": "maximum of per-domain thresholds, each calibrated to FPR <= 1%",
+                "max_false_positive_rate": 0.01,
+                "selected_threshold": threshold,
+                "datasets": calibration_results,
+            }
         bundle["threshold"] = threshold
         bundle["metadata"]["calibration"] = calibration
         with tempfile.NamedTemporaryFile(dir=artifact.parent, suffix=".tmp", delete=False) as tmp:
@@ -718,8 +739,8 @@ def main():
     train.add_argument("--artifact", type=Path, default=Path("artifacts/intrusion_model.joblib"))
     train.add_argument("--report", type=Path, default=Path("reports/release_evaluation.json"))
     train.add_argument("--threshold-beta", type=float, default=5.0)
-    train.add_argument("--calibration-dataset", default=None,
-                       help="Optional labelled target-domain calibration set as NAME=FOLDER; keep it separate from all test captures.")
+    train.add_argument("--calibration-dataset", action="append", default=None,
+                       help="Optional labelled calibration set as NAME=FOLDER; repeat for each independent domain. Keep all calibration captures separate from training and final test data.")
     train.add_argument("--label-column", default=None)
     train.set_defaults(func=train_and_evaluate)
     predict = sub.add_parser("infer")
