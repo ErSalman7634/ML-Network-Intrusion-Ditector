@@ -99,6 +99,7 @@ class LiveServiceEndToEnd(unittest.TestCase):
                 "FLOWAI_INGEST_TOKEN": token,
                 "FLOWAI_WEBHOOK_SECRET": state.secret,
                 "PYTHONUNBUFFERED": "1",
+                "SSL_CERT_FILE": str(cert),
             })
             alerts = work / "alerts.jsonl"
             process = subprocess.Popen([
