@@ -120,8 +120,11 @@ jobs:
             --threshold-beta 5
       - name: Run separate UNSW-NB15 official train/test benchmark
         run: |
+          # Train only on the 80% model partition. The 20% calibration partition
+          # must not be present in the model-fit directory.
+          test ! -e data/unsw_nb15_train_model/calibration.csv
           python release_pipeline.py train-evaluate \
-            --train-dir data/unsw_nb15_train \
+            --train-dir data/unsw_nb15_train_model \
             --test-dataset UNSW-NB15=data/unsw_nb15_test \
             --artifact artifacts/unsw_nb15_model.joblib \
             --report reports/unsw-nb15-evaluation.json \
