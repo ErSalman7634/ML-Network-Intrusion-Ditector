@@ -217,12 +217,13 @@ class ReleasePipelineTests(unittest.TestCase):
         self.assertIsNone(_wilson_interval(0, 0))
 
     def test_rejects_oversized_input(self):
-        from release_pipeline import _read_csv, MAX_INPUT_BYTES
+        from release_pipeline import _read_csv
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "oversized.csv"
-            path.write_bytes(b"x" * (MAX_INPUT_BYTES + 1))
-            with self.assertRaises(ValueError):
-                _read_csv(path)
+            path.write_bytes(b"x" * 6)
+            with patch("release_pipeline.MAX_INPUT_BYTES", 5):
+                with self.assertRaises(ValueError):
+                    _read_csv(path)
 
 
 if __name__ == "__main__":
