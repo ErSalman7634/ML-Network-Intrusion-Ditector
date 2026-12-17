@@ -99,6 +99,8 @@ jobs:
             --train-dir data/mixed_cic_train \
             --test-dataset CIC-IDS2017=data/cicids2017_holdout \
             --test-dataset CIC-IDS2018=data/cicids2018_holdout \
+            --calibration-dataset CIC-IDS2017-calibration=data/cicids2017_calibration \
+            --calibration-dataset CIC-IDS2018-calibration=data/cicids2018_calibration \
             --artifact artifacts/mixed_cic17_cic18_model.joblib \
             --report reports/mixed-cic17-cic18-evaluation.json \
             --threshold-beta 5
