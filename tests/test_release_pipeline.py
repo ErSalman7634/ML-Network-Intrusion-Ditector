@@ -1,4 +1,5 @@
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -153,13 +154,15 @@ class ReleasePipelineTests(unittest.TestCase):
             # Inference must stream every row, even when training/evaluation sampling
             # is deliberately reduced to a tiny number for this regression test.
             large_input = root / "large-unlabelled.csv"
+            large_rows = 25000
             pd.DataFrame({
-                "Flow Duration": list(range(17)),
-                "Total Fwd Packets": [i % 7 for i in range(17)],
+                "Flow Duration": list(range(large_rows)),
+                "Total Fwd Packets": [i % 7 for i in range(large_rows)],
             }).to_csv(large_input, index=False)
             full_output = root / "full-predictions.csv"
+            started = time.perf_counter()
             with patch("release_pipeline.MAX_ROWS_PER_FILE", 3), patch(
-                "release_pipeline.CSV_CHUNK_ROWS", 4
+                "release_pipeline.CSV_CHUNK_ROWS", 5000
             ):
                 infer(SimpleNamespace(
                     artifact=artifact,
@@ -168,7 +171,24 @@ class ReleasePipelineTests(unittest.TestCase):
                     alerts_jsonl=None,
                     label_column=None,
                 ))
-            self.assertEqual(len(pd.read_csv(full_output)), 17)
+            inference_seconds = time.perf_counter() - started
+            self.assertEqual(len(pd.read_csv(full_output)), large_rows)
+            self.assertLess(inference_seconds, 120.0)
+
+            # A malformed later input must not replace a previously valid output.
+            malformed = root / "malformed.csv"
+            malformed.write_text("a,b\\n1,2\\n3,4,5\\n", encoding="utf-8")
+            full_output.write_text("previous-valid-output\\n", encoding="utf-8")
+            with patch("release_pipeline.CSV_CHUNK_ROWS", 2):
+                with self.assertRaises(Exception):
+                    infer(SimpleNamespace(
+                        artifact=artifact,
+                        input=malformed,
+                        output=full_output,
+                        alerts_jsonl=None,
+                        label_column=None,
+                    ))
+            self.assertEqual(full_output.read_text(encoding="utf-8"), "previous-valid-output\\n")
 
     def test_large_csv_uses_deterministic_uniform_sample(self):
         from release_pipeline import _read_csv
