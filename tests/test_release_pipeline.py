@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from release_pipeline import _extract, _select_features, _extract_features, train_and_evaluate, infer, _release_gate_results
+from release_pipeline import _extract, _select_features, _extract_features, train_and_evaluate, infer, _release_gate_results, _new_model
 
 
 class ReleasePipelineTests(unittest.TestCase):
@@ -48,6 +48,30 @@ class ReleasePipelineTests(unittest.TestCase):
         X, y, labels = _extract(frame)
         self.assertEqual(list(y), [0, 1])
         self.assertEqual(list(labels), ["BENIGN", "ATTACK"])
+
+    def test_categorical_features_are_encoded_and_unknown_values_are_safe(self):
+        frame = pd.DataFrame({
+            "id": list(range(20)),
+            "dur": [float(i) for i in range(20)],
+            "proto": ["tcp" if i % 2 else "udp" for i in range(20)],
+            "service": ["http" if i % 3 else "-" for i in range(20)],
+            "state": ["FIN" if i % 2 else "CON" for i in range(20)],
+            "Label": ["BENIGN" if i % 2 else "Attack" for i in range(20)],
+        })
+        X, y, _ = _extract(frame)
+        self.assertNotIn("id", X.columns)
+        self.assertEqual(X["proto"].dtype, object)
+        model = _new_model()
+        model.fit(X, y)
+        unseen = pd.DataFrame({
+            "dur": [21.0],
+            "proto": ["icmp"],
+            "service": ["dns"],
+            "state": ["NEW"],
+        })
+        probabilities = model.predict_proba(unseen)
+        self.assertEqual(probabilities.shape, (1, 2))
+        self.assertTrue(np.isfinite(probabilities).all())
 
     def test_unlabelled_inference_schema(self):
         X, _, _ = _extract_features(pd.DataFrame({
