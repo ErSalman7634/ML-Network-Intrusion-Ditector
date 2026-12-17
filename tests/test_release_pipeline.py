@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from release_pipeline import _extract, _select_features, _extract_features, train_and_evaluate, infer
+from release_pipeline import _extract, _select_features, _extract_features, train_and_evaluate, infer, _release_gate_results
 
 
 class ReleasePipelineTests(unittest.TestCase):
@@ -103,6 +103,9 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertIn("score_distribution", evaluation)
             self.assertIn("threshold_diagnostics_only", evaluation)
             self.assertIn("feature_coverage", evaluation["file_sampling"][0])
+            self.assertIn("release_gates", report_data)
+            self.assertFalse(report_data["release_gates_passed"])
+            self.assertFalse(report_data["release_gates"]["operational_security_and_reliability"]["passed"])
 
             inference_input = root / "unlabelled.csv"
             pd.DataFrame({
@@ -159,6 +162,28 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertEqual(first.attrs["sampled_rows"], 3)
             self.assertIn("uniform random-key sample", first.attrs["sampling_method"])
             self.assertGreater(max(first["feature"]), 3)
+
+    def test_release_gates_enforce_recall_fpr_and_extra_dataset(self):
+        evaluation = {
+            "CIC-IDS2017": {
+                "attack_recall": 0.96, "false_positive_rate": 0.005,
+                "attack_categories": {"DDoS": {"rows": 150, "recall": 0.90}},
+            },
+            "CIC-IDS2018": {
+                "attack_recall": 0.91, "false_positive_rate": 0.008,
+                "attack_categories": {"DoS": {"rows": 120, "recall": 0.86}},
+            },
+            "UNSW-NB15": {
+                "attack_recall": 0.95, "false_positive_rate": 0.004,
+                "attack_categories": {},
+            },
+        }
+        gates = _release_gate_results(evaluation)
+        self.assertTrue(gates["CIC-IDS2017_attack_recall"]["passed"])
+        self.assertTrue(gates["CIC-IDS2018_attack_recall"]["passed"])
+        self.assertTrue(gates["CIC-IDS2017_DDoS_attack_recall"]["passed"])
+        self.assertTrue(gates["additional_independent_dataset"]["passed"])
+        self.assertFalse(gates["operational_security_and_reliability"]["passed"])
 
     def test_wilson_interval_bounds(self):
         from release_pipeline import _wilson_interval
