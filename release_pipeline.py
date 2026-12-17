@@ -229,6 +229,12 @@ def evaluate_dataset(model, feature_names, threshold, folder: Path, label_column
     for path in files:
         frame = _read_csv(path)
         X, y, raw = _extract(frame, label_column)
+        missing_features = sorted(set(feature_names) - set(X.columns))
+        extra_features = sorted(set(X.columns) - set(feature_names))
+        feature_coverage = (
+            (len(feature_names) - len(missing_features)) / len(feature_names)
+            if feature_names else 0.0
+        )
         X = X.reindex(columns=feature_names)
         proba = model.predict_proba(X)[:, 1]
         pred = (proba >= threshold).astype("int8")
@@ -241,6 +247,10 @@ def evaluate_dataset(model, feature_names, threshold, folder: Path, label_column
             "source_rows": int(frame.attrs.get("source_rows", len(frame))),
             "evaluated_rows": int(len(frame)),
             "sampling_method": frame.attrs.get("sampling_method", "unknown"),
+            "feature_coverage": float(feature_coverage),
+            "missing_feature_count": len(missing_features),
+            "missing_features": missing_features,
+            "extra_feature_count": len(extra_features),
         })
     y_true, y_pred = np.asarray(actual), np.asarray(predicted)
     true_positive = int(((y_true == 1) & (y_pred == 1)).sum())
@@ -249,9 +259,43 @@ def evaluate_dataset(model, feature_names, threshold, folder: Path, label_column
     true_negative = int(((y_true == 0) & (y_pred == 0)).sum())
     attack_total = true_positive + false_negative
     benign_total = true_negative + false_positive
+    score_array = np.asarray(scores, dtype="float64")
+    def _quantiles(mask):
+        selected = score_array[mask]
+        if not len(selected):
+            return None
+        levels = [0, 0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99, 1]
+        return {str(level): float(value) for level, value in zip(
+            levels, np.quantile(selected, levels)
+        )}
+
+    operating_thresholds = sorted(set(
+        [0.01, 0.025, 0.05, 0.1, 0.15, 0.2, float(threshold)]
+    ))
+    operating_points = []
+    for candidate in operating_thresholds:
+        candidate_pred = score_array >= candidate
+        tp = int(((y_true == 1) & candidate_pred).sum())
+        fn = int(((y_true == 1) & ~candidate_pred).sum())
+        fp = int(((y_true == 0) & candidate_pred).sum())
+        tn = int(((y_true == 0) & ~candidate_pred).sum())
+        operating_points.append({
+            "threshold": float(candidate),
+            "attack_recall": float(tp / (tp + fn)) if tp + fn else None,
+            "false_positive_rate": float(fp / (fp + tn)) if fp + tn else None,
+            "attack_precision": float(tp / (tp + fp)) if tp + fp else 0.0,
+        })
     report = {
         "rows": int(len(y_true)),
         "file_sampling": file_sampling,
+        "score_distribution": {
+            "benign_quantiles": _quantiles(y_true == 0),
+            "attack_quantiles": _quantiles(y_true == 1),
+        },
+        "threshold_diagnostics_only": {
+            "note": "Operating points are descriptive diagnostics; do not select a threshold from the final test set.",
+            "points": operating_points,
+        },
         "accuracy": float(accuracy_score(y_true, y_pred)),
         "attack_precision": float(precision_score(y_true, y_pred, zero_division=0)),
         "attack_recall": float(recall_score(y_true, y_pred, zero_division=0)),
