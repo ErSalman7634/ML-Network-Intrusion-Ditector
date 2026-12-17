@@ -85,6 +85,6 @@ jobs:
           name: intrusion-cross-dataset-benchmark
           path: |
             reports/
-            artifacts/intrusion_model.joblib
+            artifacts/*.joblib
           if-no-files-found: error
           retention-days: 90
