@@ -197,18 +197,20 @@ def _clean_features(frame: pd.DataFrame):
     return X
 
 
-def load_training(folder: Path):
+def load_training(folder: Path, include_attack_categories: bool = False):
     files = sorted(Path(folder).glob("*.csv"))
     if not files:
         raise FileNotFoundError(f"No CSV files found in {folder}")
-    xs, ys = [], []
+    xs, ys, category_labels = [], [], []
     for path in files:
-        X, y, _ = _extract(_read_csv(path))
+        X, y, raw_labels = _extract(_read_csv(path))
         if y.nunique() < 2:
             print(f"Skipping single-class training capture: {path.name}")
             continue
         xs.append(X.reset_index(drop=True))
         ys.append(y.reset_index(drop=True))
+        if include_attack_categories:
+            category_labels.append(raw_labels.reset_index(drop=True).astype(str))
     if not xs:
         raise ValueError("Training folder has no capture containing both benign and attack rows.")
 
@@ -228,7 +230,27 @@ def load_training(folder: Path):
     y = pd.concat(ys, ignore_index=True)
     if y.value_counts().min() < 2:
         raise ValueError("Need at least two rows from each binary class.")
+    if include_attack_categories:
+        return X, y, pd.concat(category_labels, ignore_index=True)
     return X, y
+
+
+def _attack_category_sample_weights(y, categories):
+    """Give each attack family equal aggregate training weight; benign rows stay weight 1."""
+    y = pd.Series(y).reset_index(drop=True).astype(int)
+    categories = pd.Series(categories).reset_index(drop=True).astype(str)
+    if len(y) != len(categories) or not y.isin([0, 1]).all():
+        raise ValueError("Attack-category weights require aligned binary labels and categories.")
+    attack_categories = categories[y.eq(1)].str.strip()
+    attack_categories = attack_categories.replace({"": "UNKNOWN", "nan": "UNKNOWN"})
+    counts = attack_categories.value_counts()
+    if counts.empty:
+        raise ValueError("No attack categories available for category-balanced training.")
+    weights = np.ones(len(y), dtype="float64")
+    attack_indices = np.flatnonzero(y.to_numpy() == 1)
+    mapped = attack_categories.map(lambda name: len(attack_categories) / (len(counts) * counts[name]))
+    weights[attack_indices] = mapped.to_numpy(dtype="float64")
+    return weights
 
 
 def _select_features(train: pd.DataFrame, other: pd.DataFrame):
@@ -508,12 +530,20 @@ def _release_gate_results(evaluations):
 def train_and_evaluate(args):
     if not math.isfinite(args.threshold_beta) or args.threshold_beta <= 0:
         raise ValueError("--threshold-beta must be finite and greater than zero.")
-    X, y = load_training(args.train_dir)
+    if getattr(args, "balance_attack_categories", False):
+        X, y, categories = load_training(args.train_dir, include_attack_categories=True)
+        sample_weights = _attack_category_sample_weights(y, categories)
+    else:
+        X, y = load_training(args.train_dir)
+        sample_weights = None
     baseline_threshold = _threshold_from_validation(X, y, args.threshold_beta)
     threshold = baseline_threshold
     X_train, _ = _select_features(X, X)
     model = _new_model()
-    model.fit(X_train, y)
+    if sample_weights is None:
+        model.fit(X_train, y)
+    else:
+        model.fit(X_train, y, classifier__sample_weight=sample_weights)
     bundle = {
         "model": model,
         "feature_names": list(X_train.columns),
@@ -523,6 +553,7 @@ def train_and_evaluate(args):
             "preprocessing": "numeric-median-and-categorical-most-frequent-onehot",
             "training_dataset": str(Path(args.train_dir)),
             "threshold_beta": args.threshold_beta,
+            "attack_category_balancing": bool(getattr(args, "balance_attack_categories", False)),
             "random_state": RANDOM_STATE,
             "trained_utc_epoch": int(time.time()),
             "warning": "Research artifact; validate on independent data before operational use.",
@@ -556,6 +587,7 @@ def train_and_evaluate(args):
                 args.threshold_beta, args.label_column,
             )
             domain_report["name"] = calibration_name
+            domain_report["selected_threshold"] = float(domain_threshold)
             calibration_thresholds.append(domain_threshold)
             calibration_results.append(domain_report)
         # A single global threshold must satisfy the FPR budget on every
@@ -739,6 +771,8 @@ def main():
     train.add_argument("--artifact", type=Path, default=Path("artifacts/intrusion_model.joblib"))
     train.add_argument("--report", type=Path, default=Path("reports/release_evaluation.json"))
     train.add_argument("--threshold-beta", type=float, default=5.0)
+    train.add_argument("--balance-attack-categories", action="store_true",
+                       help="Weight attack families equally during training; useful for UNSW-NB15 category imbalance.")
     train.add_argument("--calibration-dataset", action="append", default=None,
                        help="Optional labelled calibration set as NAME=FOLDER; repeat for each independent domain. Keep all calibration captures separate from training and final test data.")
     train.add_argument("--label-column", default=None)
