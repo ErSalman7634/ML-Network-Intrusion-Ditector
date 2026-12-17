@@ -23,7 +23,7 @@ from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import OneHotEncoder
 from sklearn.metrics import (
     accuracy_score, classification_report, confusion_matrix, f1_score,
-    precision_score, recall_score, roc_auc_score, precision_recall_curve,
+    precision_score, recall_score, roc_auc_score, precision_recall_curve, roc_curve,
 )
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
@@ -201,6 +201,33 @@ def _new_model():
     ])
 
 
+def _threshold_at_fpr_limit(y_true, scores, max_fpr: float = 0.01):
+    """Choose the highest-recall threshold whose validation FPR stays within budget.
+
+    This threshold is selected only on a validation/calibration partition, never
+    from the final holdout. If no attack detections satisfy the budget, return
+    infinity rather than silently exceeding the false-positive limit.
+    """
+    if not math.isfinite(max_fpr) or not 0.0 <= max_fpr <= 1.0:
+        raise ValueError("max_fpr must be finite and between zero and one.")
+    y_true = np.asarray(y_true, dtype="int8")
+    scores = np.asarray(scores, dtype="float64")
+    if len(y_true) != len(scores) or len(np.unique(y_true)) != 2:
+        raise ValueError("Threshold selection requires matching scores and both classes.")
+    if not np.isfinite(scores).all():
+        raise ValueError("Threshold scores must be finite.")
+    fpr, tpr, thresholds = roc_curve(y_true, scores)
+    eligible = np.flatnonzero(fpr <= max_fpr)
+    if not len(eligible):
+        return float("inf")
+    best_recall = np.max(tpr[eligible])
+    best = eligible[np.isclose(tpr[eligible], best_recall)]
+    # Among equal-recall choices, prefer fewer false positives, then the
+    # higher threshold for a conservative operating point.
+    chosen = sorted(best, key=lambda i: (fpr[i], -thresholds[i]))[0]
+    return float(thresholds[chosen])
+
+
 def _threshold_from_validation(X, y, beta: float):
     X_fit, X_val, y_fit, y_val = train_test_split(
         X, y, test_size=0.20, random_state=RANDOM_STATE, stratify=y
@@ -209,14 +236,7 @@ def _threshold_from_validation(X, y, beta: float):
     model = _new_model()
     model.fit(X_fit, y_fit)
     scores = model.predict_proba(X_val)[:, 1]
-    precision, recall, thresholds = precision_recall_curve(y_val, scores)
-    b2 = beta * beta
-    fbeta = (1 + b2) * precision[:-1] * recall[:-1] / (
-        b2 * precision[:-1] + recall[:-1] + 1e-12
-    )
-    if not len(thresholds) or not np.isfinite(fbeta).any():
-        raise ValueError("Unable to select a threshold from the training validation split.")
-    return float(thresholds[int(np.nanargmax(fbeta))])
+    return _threshold_at_fpr_limit(y_val, scores, max_fpr=0.01)
 
 
 def _threshold_from_calibration(model, feature_names, folder: Path, beta: float, label_column=None):
@@ -237,19 +257,14 @@ def _threshold_from_calibration(model, feature_names, folder: Path, beta: float,
     y_cal, score_cal = np.asarray(actual), np.asarray(scores)
     if len(np.unique(y_cal)) != 2:
         raise ValueError("Calibration dataset must contain both benign and attack rows.")
-    precision, recall, thresholds = precision_recall_curve(y_cal, score_cal)
-    b2 = beta * beta
-    fbeta = (1 + b2) * precision[:-1] * recall[:-1] / (
-        b2 * precision[:-1] + recall[:-1] + 1e-12
-    )
-    if not len(thresholds) or not np.isfinite(fbeta).any():
-        raise ValueError("Unable to select a threshold from the calibration dataset.")
-    return float(thresholds[int(np.nanargmax(fbeta))]), {
+    threshold = _threshold_at_fpr_limit(y_cal, score_cal, max_fpr=0.01)
+    return threshold, {
         "rows": int(len(y_cal)),
         "attack_rows": int(y_cal.sum()),
         "benign_rows": int((y_cal == 0).sum()),
         "dataset": str(folder),
-        "method": f"F-beta threshold calibration (beta={beta})",
+        "method": "maximum attack recall subject to validation FPR <= 1%",
+        "max_false_positive_rate": 0.01,
     }
 
 
