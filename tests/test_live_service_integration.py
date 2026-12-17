@@ -141,7 +141,7 @@ class LiveServiceEndToEnd(unittest.TestCase):
                         time.sleep(0.2)
                 self.assertTrue(unauthorized, "service did not become ready or did not reject bad token")
 
-                with send(token, 10) as response:
+                with send(token, 10000) as response:
                     self.assertEqual(response.status, 202)
                     result = json.loads(response.read())
                 self.assertEqual(result["accepted"], 1)
@@ -164,7 +164,7 @@ class LiveServiceEndToEnd(unittest.TestCase):
                 # the alert is durably spooled for monitored replay.
                 with state.lock:
                     state.fail = True
-                with send(token, 10) as response:
+                with send(token, 10000) as response:
                     failed_delivery = json.loads(response.read())
                 self.assertEqual(failed_delivery["webhook_delivery_failures"], 1)
                 spool = [json.loads(line) for line in alerts.read_text().splitlines()]
