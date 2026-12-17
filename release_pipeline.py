@@ -306,21 +306,29 @@ def _threshold_at_fpr_limit(y_true, scores, max_fpr: float = 0.01):
         raise ValueError("Threshold selection requires matching scores and both classes.")
     if not np.isfinite(scores).all():
         raise ValueError("Threshold scores must be finite.")
-    fpr, tpr, thresholds = roc_curve(y_true, scores)
+    # Build ROC operating points directly from distinct score values. The
+    # default sklearn ROC implementation may drop intermediate points; with
+    # highly tied/quantized scores that can discard a valid low-FPR operating
+    # point and force an unnecessarily extreme threshold (and zero recall).
+    order = np.argsort(scores, kind="mergesort")[::-1]
+    ordered_scores = scores[order]
+    ordered_labels = y_true[order]
+    group_ends = np.r_[np.flatnonzero(np.diff(ordered_scores)), len(scores) - 1]
+    cumulative_tp = np.cumsum(ordered_labels, dtype=np.int64)[group_ends]
+    cumulative_fp = np.cumsum(1 - ordered_labels, dtype=np.int64)[group_ends]
+    attack_total = int(np.sum(y_true == 1))
+    benign_total = int(np.sum(y_true == 0))
+    tpr = cumulative_tp / attack_total
+    fpr = cumulative_fp / benign_total
     eligible = np.flatnonzero(fpr <= max_fpr)
     if not len(eligible):
-        return float("inf")
-    best_recall = np.max(tpr[eligible])
+        return float(np.nextafter(float(scores.max()), math.inf))
+    best_recall = float(np.max(tpr[eligible]))
     best = eligible[np.isclose(tpr[eligible], best_recall)]
     # Among equal-recall choices, prefer fewer false positives, then the
     # higher threshold for a conservative operating point.
-    chosen = sorted(best, key=lambda i: (fpr[i], -thresholds[i]))[0]
-    selected_threshold = float(thresholds[chosen])
-    if not math.isfinite(selected_threshold):
-        # A finite value just above the maximum score means no alert while
-        # keeping reports and model metadata valid standard JSON numbers.
-        selected_threshold = float(np.nextafter(float(scores.max()), math.inf))
-    return selected_threshold
+    chosen = sorted(best, key=lambda i: (fpr[i], -ordered_scores[group_ends[i]]))[0]
+    return float(ordered_scores[group_ends[chosen]])
 
 
 def _threshold_from_validation(X, y, beta: float):

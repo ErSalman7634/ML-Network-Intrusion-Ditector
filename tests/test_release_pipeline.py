@@ -344,6 +344,16 @@ class ReleasePipelineTests(unittest.TestCase):
         self.assertTrue(np.isfinite(threshold))
         self.assertGreater(threshold, float(scores.max()))
 
+    def test_threshold_keeps_valid_low_fpr_points_with_an_extreme_benign_outlier(self):
+        y = np.array([0] * 1000 + [1] * 1000)
+        benign = np.array([0.01] * 999 + [0.999])
+        attacks = np.linspace(0.02, 0.90, 1000)
+        scores = np.concatenate([benign, attacks])
+        threshold = _threshold_at_fpr_limit(y, scores, max_fpr=0.01)
+        predictions = scores >= threshold
+        self.assertLessEqual(predictions[:1000].mean(), 0.01)
+        self.assertGreaterEqual(predictions[1000:].mean(), 0.99)
+
     def test_wilson_interval_bounds(self):
         from release_pipeline import _wilson_interval
         interval = _wilson_interval(90, 100)
