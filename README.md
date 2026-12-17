@@ -93,7 +93,7 @@ Or open the notebook:
 jupyter notebook ML_Network_Intrusion_Detector.ipynb
 ```
 
-The script loads CIC-IDS2017 CSV capture files from `data/`, cleans numeric flow features, and uses a deterministic uniform random sample of at most 100,000 rows per capture file. Large files are streamed in chunks rather than loading the entire CSV into memory. Median imputation is fitted only on the training partition.
+The script loads CIC-IDS2017 CSV capture files from `data/`, cleans flow features, one-hot encodes categorical fields, excludes identifier columns, and uses a deterministic uniform random sample of at most 100,000 rows per capture file. Large files are streamed in chunks rather than loading the entire CSV into memory. Median imputation is fitted only on the training partition.
 
 ## Evaluation
 
