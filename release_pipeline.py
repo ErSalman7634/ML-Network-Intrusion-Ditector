@@ -28,19 +28,55 @@ from sklearn.pipeline import Pipeline
 
 RANDOM_STATE = 42
 MAX_ROWS_PER_FILE = 100_000
-MAX_INPUT_BYTES = 256 * 1024 * 1024
+MAX_INPUT_BYTES = 8 * 1024 * 1024 * 1024
+CSV_CHUNK_ROWS = 25_000
+RANDOM_STATE = 42
 DROP_NAMES = {"flow id", "source ip", "destination ip", "timestamp",
               "src ip", "dst ip", "srcip", "dstip"}
 
 
 def _read_csv(path: Path) -> pd.DataFrame:
+    """Read a deterministic, uniform row sample without loading multi-GB CSVs at once.
+
+    A fixed-seed random-key reservoir keeps every row equally likely to be selected,
+    avoiding the first-N-row bias in chronologically ordered traffic captures.
+    """
     path = Path(path)
     if not path.is_file() or path.suffix.casefold() != ".csv":
         raise ValueError(f"Expected an existing CSV file: {path}")
     if path.stat().st_size > MAX_INPUT_BYTES:
         raise ValueError(f"Input exceeds {MAX_INPUT_BYTES} byte safety limit: {path.name}")
-    return pd.read_csv(path, low_memory=False, encoding_errors="replace",
-                       nrows=MAX_ROWS_PER_FILE)
+
+    rng = np.random.default_rng(RANDOM_STATE)
+    sample = pd.DataFrame()
+    sample_keys = np.empty(0, dtype="float64")
+    total_rows = 0
+    for chunk in pd.read_csv(
+        path, low_memory=False, encoding_errors="replace",
+        chunksize=CSV_CHUNK_ROWS,
+    ):
+        chunk = chunk.loc[:, ~chunk.columns.duplicated()]
+        keys = rng.random(len(chunk))
+        combined = pd.concat([sample, chunk], ignore_index=True, sort=False)
+        combined_keys = np.concatenate([sample_keys, keys])
+        total_rows += len(chunk)
+        keep = min(MAX_ROWS_PER_FILE, len(combined))
+        if len(combined) > keep:
+            selected = np.argpartition(combined_keys, keep - 1)[:keep]
+            sample = combined.iloc[selected].reset_index(drop=True)
+            sample_keys = combined_keys[selected]
+        else:
+            sample = combined
+            sample_keys = combined_keys
+    if total_rows == 0:
+        raise ValueError(f"CSV contains no data rows: {path.name}")
+    sample.attrs["source_rows"] = int(total_rows)
+    sample.attrs["sampled_rows"] = int(len(sample))
+    sample.attrs["sampling_method"] = (
+        "all rows" if total_rows <= MAX_ROWS_PER_FILE
+        else f"uniform random-key sample, seed={RANDOM_STATE}"
+    )
+    return sample
 
 
 def _extract(frame: pd.DataFrame, label_column: str | None = None):
