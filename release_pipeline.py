@@ -287,7 +287,12 @@ def _threshold_at_fpr_limit(y_true, scores, max_fpr: float = 0.01):
     # Among equal-recall choices, prefer fewer false positives, then the
     # higher threshold for a conservative operating point.
     chosen = sorted(best, key=lambda i: (fpr[i], -thresholds[i]))[0]
-    return float(thresholds[chosen])
+    selected_threshold = float(thresholds[chosen])
+    if not math.isfinite(selected_threshold):
+        # A finite value just above the maximum score means no alert while
+        # keeping reports and model metadata valid standard JSON numbers.
+        selected_threshold = float(np.nextafter(float(scores.max()), math.inf))
+    return selected_threshold
 
 
 def _threshold_from_validation(X, y, beta: float):
