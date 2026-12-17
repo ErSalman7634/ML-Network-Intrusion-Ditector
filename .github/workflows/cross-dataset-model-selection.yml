@@ -1,0 +1,47 @@
+name: Cross-dataset model selection and validation
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "experiments/**"
+      - "tests/**"
+      - ".github/workflows/cross-dataset-model-selection.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  cross-dataset-evaluation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Download CIC-IDS2017 training and same-dataset holdout captures
+        run: |
+          mkdir -p data/cic2017 data/cic2018
+          base="https://huggingface.co/datasets/c01dsnap/CIC-IDS2017/resolve/main"
+          curl -fL --retry 3 "$base/Tuesday-WorkingHours.pcap_ISCX.csv" -o data/cic2017/Tuesday-WorkingHours.pcap_ISCX.csv
+          curl -fL --retry 3 "$base/Wednesday-workingHours.pcap_ISCX.csv" -o data/cic2017/Wednesday-workingHours.pcap_ISCX.csv
+          curl -fL --retry 3 "$base/Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv" -o data/cic2017/Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv
+      - name: Download independent CIC-IDS2018 capture
+        run: |
+          url="https://huggingface.co/datasets/c01dsnap/CIC-IDS2018/resolve/main/Friday-16-02-2018_TrafficForML_CICFlowMeter.csv"
+          curl -fL --retry 3 "$url" -o data/cic2018/Friday-16-02-2018_TrafficForML_CICFlowMeter.csv
+          test -s data/cic2018/Friday-16-02-2018_TrafficForML_CICFlowMeter.csv
+      - name: Run unit and edge-case tests
+        run: python -m unittest discover -s tests -v
+      - name: Compare models and evaluate on untouched capture files
+        run: |
+          python experiments/cross_dataset_benchmark.py             --cic2017-dir data/cic2017             --cic2017-holdout Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv             --cic2018-csv data/cic2018/Friday-16-02-2018_TrafficForML_CICFlowMeter.csv             --max-rows-per-file 100000             --minimum-precision 0.90             --output cross-dataset-results.json
+      - name: Upload benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: intrusion-cross-dataset-benchmark
+          path: cross-dataset-results.json
