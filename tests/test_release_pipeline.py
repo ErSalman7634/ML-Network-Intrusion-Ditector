@@ -304,6 +304,16 @@ class ReleasePipelineTests(unittest.TestCase):
         low_coverage_gates = _release_gate_results(low_coverage)
         self.assertFalse(low_coverage_gates["CIC-IDS2017_feature_schema_coverage"]["passed"])
 
+    def test_attack_category_weights_balance_attack_families(self):
+        from release_pipeline import _attack_category_sample_weights
+        y = np.array([0, 0, 1, 1, 1, 1])
+        categories = ["BENIGN", "BENIGN", "Fuzzers", "Fuzzers", "DoS", "DoS"]
+        weights = _attack_category_sample_weights(y, categories)
+        self.assertTrue(np.allclose(weights[:2], 1.0))
+        self.assertAlmostEqual(weights[2], weights[4])
+        self.assertAlmostEqual(weights[3], weights[5])
+        self.assertAlmostEqual(weights[2] + weights[3], weights[4] + weights[5])
+
     def test_threshold_respects_fpr_budget_and_maximizes_recall(self):
         y = np.array([0] * 1000 + [1] * 1000)
         scores = np.concatenate([
