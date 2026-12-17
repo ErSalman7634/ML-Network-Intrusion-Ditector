@@ -1,0 +1,31 @@
+name: Offline operational validation
+on:
+  push:
+    branches: [release-hardening-cross-dataset-2026-12]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  offline-load-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install runtime dependencies
+        run: python -m pip install --upgrade pip pandas numpy scikit-learn joblib
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Run synthetic latency, load, concurrency, and recovery test
+        run: python scripts/operational_validation.py
+      - name: Upload operational validation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-operational-validation
+          path: operational-validation-report.json
+          if-no-files-found: error
+          retention-days: 90
