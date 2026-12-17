@@ -512,6 +512,8 @@ def infer(args):
     required = {"model", "feature_names", "threshold", "metadata"}
     if not isinstance(bundle, dict) or not required.issubset(bundle):
         raise ValueError("Invalid model artifact bundle.")
+    if not isinstance(bundle["metadata"], dict):
+        raise ValueError("Invalid model artifact metadata.")
     if bundle["metadata"].get("format_version") not in {1, 2}:
         raise ValueError("Unsupported model artifact format version.")
 
