@@ -183,6 +183,11 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertEqual(report_data["threshold_calibration"]["name"], "multi-domain calibration")
             self.assertEqual(len(report_data["threshold_calibration"]["datasets"]), 2)
             self.assertEqual(report_data["threshold_calibration"]["selected_threshold"], report_data["threshold"])
+            calibration_entry = report_data["threshold_calibration"]["datasets"][0]
+            self.assertIn("benign_score_quantiles", calibration_entry)
+            self.assertIn("attack_score_quantiles", calibration_entry)
+            self.assertIn("attack_categories", calibration_entry)
+            self.assertIn("false_positive_rate_at_selected_threshold", calibration_entry)
             import joblib
             self.assertEqual(joblib.load(artifact)["metadata"]["format_version"], 2)
             evaluation = report_data["evaluations"]["CIC-IDS2017"]
