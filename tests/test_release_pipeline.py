@@ -314,7 +314,8 @@ class ReleasePipelineTests(unittest.TestCase):
         y = np.array([0, 0, 1, 1])
         scores = np.array([0.9, 0.8, 0.7, 0.6])
         threshold = _threshold_at_fpr_limit(y, scores, max_fpr=0.0)
-        self.assertTrue(np.isinf(threshold))
+        self.assertTrue(np.isfinite(threshold))
+        self.assertGreater(threshold, float(scores.max()))
 
     def test_wilson_interval_bounds(self):
         from release_pipeline import _wilson_interval
