@@ -1,0 +1,86 @@
+# Release hardening and cross-dataset validation
+
+## Current release status
+
+**Not approved for production.** The detector is an offline research/academic prototype. The previously recorded CIC-IDS2018 transfer experiment achieved only 20.42% attack recall and missed 45,639 sampled attacks. This is a critical generalization failure. Do not deploy it to block traffic or make unattended security decisions.
+
+## Cross-dataset experiment
+
+The new `release_pipeline.py` utility trains on one or more CIC-IDS2017 capture CSVs and evaluates the saved model on each separately supplied dataset folder. Threshold selection uses only an internal split of the training data. Evaluation datasets are not used to select features, fit preprocessing, or tune thresholds.
+
+Install dependencies and prepare data folders:
+
+```text
+data/
+  cicids2017_train/       # CIC-IDS2017 training captures only
+  cicids2017_holdout/     # untouched capture(s), never used for fitting
+  cicids2018_holdout/     # untouched CIC-IDS2018 capture(s)
+  unsw_nb15_holdout/      # optional independent dataset
+```
+
+Run the experiment:
+
+```bash
+python release_pipeline.py train-evaluate \
+  --train-dir data/cicids2017_train \
+  --test-dataset CIC-IDS2017=data/cicids2017_holdout \
+  --test-dataset CIC-IDS2018=data/cicids2018_holdout \
+  --test-dataset UNSW-NB15=data/unsw_nb15_holdout \
+  --artifact artifacts/intrusion_model.joblib \
+  --report reports/release_evaluation.json
+```
+
+Repeat `--test-dataset NAME=FOLDER` for every independent dataset. Each CSV must contain a `Label` or `Class` column; use `--label-column` when a dataset uses a different name. Feature columns are aligned to the training schema; absent target features become missing and are imputed by the training-fitted pipeline. This is a baseline harmonization strategy, not proof that semantically different features are equivalent. Confirm feature definitions/units before interpreting results.
+
+The report includes binary metrics, confusion matrices, per-attack-label counts, missed detections, and per-category recall. Attack labels are preserved for reporting while the model remains binary (Benign vs Attack). It does not provide reliable multiclass attack-family classification.
+
+## Model persistence and offline inference
+
+The training command writes a versioned joblib bundle containing the fitted preprocessing/model pipeline, ordered feature names, threshold, and training metadata. Only load artifacts you created or otherwise trust: joblib uses Python object deserialization.
+
+Run local CSV inference:
+
+```bash
+python release_pipeline.py infer \
+  --artifact artifacts/intrusion_model.joblib \
+  --input data/new_flows.csv \
+  --output predictions.csv \
+  --alerts-jsonl reports/alerts.jsonl
+```
+
+The optional alert log is local JSONL and records row number, score, and threshold; it deliberately omits raw flow fields. Input is restricted to local CSV files, capped at 256 MiB and 100,000 rows per file. This is **not** live packet capture, a network listener, an alert-delivery service, or automated response. Integrate only with a separately reviewed, authenticated flow exporter and a monitored alert transport before any deployment.
+
+## Additional independent datasets
+
+Recommended external validation sources:
+- CIC-IDS2018: cross-year CIC dataset; retain a complete capture/day as an untouched test set.
+- UNSW-NB15: different collection environment and feature schema; map features deliberately and document excluded/incompatible fields.
+- CSE-CIC-IDS2018 / other independently collected flow datasets may be used as further stress tests where licensing and access permit.
+
+Do not combine rows from the same capture across train and test. Do not tune thresholds on any holdout dataset. Record exact source URLs, dataset versions, file hashes, sample counts, feature mappings, and sampling seeds with each benchmark. The current script samples up to 100,000 rows from each CSV; publish the sampling method and row counts.
+
+## Release gates (proposed minimums; not yet demonstrated)
+
+A release candidate must satisfy every gate on frozen, independently held-out data:
+
+| Gate | Minimum |
+|---|---:|
+| Attack recall, CIC-IDS2017 capture holdout | >= 95% |
+| Attack recall, CIC-IDS2018 holdout | >= 90% |
+| Attack recall, each attack category with >= 100 examples | >= 85% |
+| False-positive rate on benign traffic, each dataset | <= 1% |
+| Independent datasets | CIC-IDS2017 + CIC-IDS2018 + at least one additional dataset |
+| Reproducibility | same pinned environment/config produces equivalent metrics and artifact metadata |
+| Inference | schema validation, missing/extra feature handling, bounded input, deterministic output tests |
+| Operational security | authenticated ingestion, encryption in transit/at rest as applicable, access controls, audit logs, retention policy |
+| Reliability | load/latency targets, backpressure, restart/recovery, malformed input, disk-full and dependency-failure tests |
+
+Report confidence intervals and sample counts, not just point estimates. If a category has fewer than 100 examples, report it separately and do not claim it passed the category gate. These are proposed project gates, not an industry certification or guarantee of security.
+
+## Live deployment is a separate milestone
+
+Do not enable packet capture or automated blocking as part of this offline release. Before live ingestion, specify the exporter/protocol, authentication, TLS, schema/version validation, rate limits, queue bounds, privacy/retention controls, alert destination, deduplication, and incident ownership. Test failure recovery and load in an isolated environment. Start in passive shadow mode and require human review of alerts.
+
+## Benchmark interpretation
+
+A high ROC-AUC does not compensate for poor recall at the deployed threshold. Publish precision, recall, F1, false-positive rate, confusion matrix, per-family recall, confidence intervals, and missed-attack counts for each independent dataset. Never tune on the test set to meet the release gates.
