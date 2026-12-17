@@ -1,0 +1,37 @@
+name: Container build and smoke test
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "requirements.txt"
+      - "ML_Network_Intrusion_Detector.py"
+      - ".github/workflows/container-build.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "requirements.txt"
+      - "ML_Network_Intrusion_Detector.py"
+      - ".github/workflows/container-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run unit tests
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          python -m unittest discover -s tests -v
+      - name: Build non-root evaluation image
+        run: docker build --pull -t ml-intrusion-evaluator:test .
+      - name: Smoke test CLI
+        run: docker run --rm ml-intrusion-evaluator:test --help
