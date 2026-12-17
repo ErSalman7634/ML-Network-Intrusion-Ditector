@@ -1,11 +1,12 @@
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from release_pipeline import _extract, _select_features, _extract_features
+from release_pipeline import _extract, _select_features, _extract_features, train_and_evaluate, infer
 
 
 class ReleasePipelineTests(unittest.TestCase):
@@ -54,6 +55,57 @@ class ReleasePipelineTests(unittest.TestCase):
         }))
         self.assertEqual(list(X.columns), ["Flow Duration"])
         self.assertEqual(len(X), 2)
+
+    def test_train_save_evaluate_and_offline_inference_end_to_end(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train_dir = root / "train"
+            test_dir = root / "test"
+            train_dir.mkdir()
+            test_dir.mkdir()
+
+            train = pd.DataFrame({
+                "Flow Duration": list(range(100)),
+                "Total Fwd Packets": [i % 7 for i in range(100)],
+                "Label": ["BENIGN" if i % 2 == 0 else "DoS Hulk" for i in range(100)],
+            })
+            test = pd.DataFrame({
+                "Flow Duration": list(range(20)),
+                "Total Fwd Packets": [i % 7 for i in range(20)],
+                "Label": ["BENIGN" if i % 2 == 0 else "DoS Hulk" for i in range(20)],
+            })
+            train.to_csv(train_dir / "train.csv", index=False)
+            test.to_csv(test_dir / "test.csv", index=False)
+
+            artifact = root / "model.joblib"
+            report = root / "report.json"
+            train_and_evaluate(SimpleNamespace(
+                threshold_beta=5.0,
+                train_dir=train_dir,
+                artifact=artifact,
+                report=report,
+                test_dataset=[f"CIC-IDS2017={test_dir}"],
+                label_column=None,
+            ))
+            self.assertTrue(artifact.is_file())
+            self.assertTrue(report.is_file())
+
+            inference_input = root / "unlabelled.csv"
+            pd.DataFrame({
+                "Flow Duration": [1, 99],
+                "Total Fwd Packets": [1, 6],
+            }).to_csv(inference_input, index=False)
+            output = root / "predictions.csv"
+            alerts = root / "alerts.jsonl"
+            infer(SimpleNamespace(
+                artifact=artifact,
+                input=inference_input,
+                output=output,
+                alerts_jsonl=alerts,
+                label_column=None,
+            ))
+            self.assertEqual(len(pd.read_csv(output)), 2)
+            self.assertTrue(alerts.is_file())
 
     def test_rejects_oversized_input(self):
         from release_pipeline import _read_csv, MAX_INPUT_BYTES
