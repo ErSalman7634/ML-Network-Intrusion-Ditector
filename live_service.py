@@ -102,11 +102,69 @@ def deliver_webhook(url: str, secret: str, alert: dict, timeout: float = 3.0):
             raise URLError(f"Webhook returned HTTP {response.status}")
 
 
-def build_handler(bundle, token, alert_path, webhook_url, webhook_secret):
+def load_ingest_principals():
+    """Load per-producer bearer credentials and explicit endpoint scopes.
+
+    FLOWAI_INGEST_PRINCIPALS is a JSON object keyed by principal name:
+    {"sensor-a":{"token":"<32+ chars>","scopes":["flows:write"]}}
+    The single-token variable remains as a compatibility-only default principal.
+    """
+    configured = os.environ.get("FLOWAI_INGEST_PRINCIPALS", "")
+    if not configured:
+        token = os.environ.get("FLOWAI_INGEST_TOKEN", "")
+        if len(token) < 32:
+            raise RuntimeError(
+                "Set FLOWAI_INGEST_PRINCIPALS or a legacy FLOWAI_INGEST_TOKEN "
+                "with a random secret of at least 32 characters"
+            )
+        return {"default": {"token": token, "scopes": frozenset({"flows:write"})}}
+    try:
+        raw = json.loads(configured)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("FLOWAI_INGEST_PRINCIPALS must be valid JSON") from exc
+    if not isinstance(raw, dict) or not raw:
+        raise RuntimeError("FLOWAI_INGEST_PRINCIPALS must be a non-empty JSON object")
+    principals = {}
+    seen_tokens = set()
+    for name, entry in raw.items():
+        if not isinstance(name, str) or not name or not isinstance(entry, dict):
+            raise RuntimeError("Each ingest principal must have a non-empty name and object config")
+        token = entry.get("token")
+        scopes = entry.get("scopes")
+        if not isinstance(token, str) or len(token) < 32:
+            raise RuntimeError(f"Ingest principal {name!r} requires a 32+ character token")
+        if token in seen_tokens:
+            raise RuntimeError("Each ingest principal must use a unique bearer token")
+        if not isinstance(scopes, list) or not scopes or not all(isinstance(v, str) for v in scopes):
+            raise RuntimeError(f"Ingest principal {name!r} requires a non-empty scopes list")
+        if set(scopes) - {"flows:write"}:
+            raise RuntimeError(f"Ingest principal {name!r} has an unsupported scope")
+        seen_tokens.add(token)
+        principals[name] = {"token": token, "scopes": frozenset(scopes)}
+    return principals
+
+
+def authorize_request(authorization_header, principals, required_scope="flows:write"):
+    """Return (principal_name, HTTP status) for an authenticated, authorized producer."""
+    supplied = authorization_header.removeprefix("Bearer ").strip() if authorization_header.startswith("Bearer ") else ""
+    if not supplied:
+        return None, 401
+    for name, principal in principals.items():
+        if hmac.compare_digest(supplied, principal["token"]):
+            return (name, 202) if required_scope in principal["scopes"] else (name, 403)
+    return None, 401
+
+
+def build_handler(bundle, principals, alert_path, webhook_url, webhook_secret):
     semaphore = threading.BoundedSemaphore(MAX_WORKERS)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "FlowAI/1.0"
+
+        def setup(self):
+            super().setup()
+            # Bound slow headers and bodies so stalled clients cannot hold a worker indefinitely.
+            self.connection.settimeout(10.0)
 
         def log_message(self, fmt, *args):
             # Avoid logging authorization headers or flow contents.
@@ -124,10 +182,13 @@ def build_handler(bundle, token, alert_path, webhook_url, webhook_secret):
         def do_POST(self):
             if self.path != "/v1/flows":
                 return self._reply(404, {"error": "not found"})
-            supplied = self.headers.get("Authorization", "")
-            expected = "Bearer " + token
-            if not hmac.compare_digest(supplied, expected):
+            principal, auth_status = authorize_request(
+                self.headers.get("Authorization", ""), principals
+            )
+            if auth_status == 401:
                 return self._reply(401, {"error": "unauthorized"})
+            if auth_status == 403:
+                return self._reply(403, {"error": "forbidden"})
             if self.headers.get("Content-Type", "").split(";")[0].lower() != "application/json":
                 return self._reply(415, {"error": "application/json required"})
             try:
@@ -182,7 +243,7 @@ def main():
     parser.add_argument("--key", default=os.environ.get("FLOWAI_TLS_KEY", ""))
     args = parser.parse_args()
 
-    token = _required_env("FLOWAI_INGEST_TOKEN")
+    principals = load_ingest_principals()
     webhook_secret = os.environ.get("FLOWAI_WEBHOOK_SECRET", "")
     if args.webhook_url and len(webhook_secret) < 32:
         raise RuntimeError("FLOWAI_WEBHOOK_SECRET must be at least 32 characters when webhook is enabled")
@@ -193,7 +254,7 @@ def main():
     if args.host not in {"127.0.0.1", "::1", "localhost"} and not (args.cert and args.key):
         raise RuntimeError("TLS certificate and key are required for non-loopback binds")
     server = ThreadingHTTPServer((args.host, args.port), build_handler(
-        bundle, token, Path(args.alerts), args.webhook_url, webhook_secret
+        bundle, principals, Path(args.alerts), args.webhook_url, webhook_secret
     ))
     server.daemon_threads = True
     if args.cert and args.key:
