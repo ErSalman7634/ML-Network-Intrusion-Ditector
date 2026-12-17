@@ -214,14 +214,17 @@ class ReleasePipelineTests(unittest.TestCase):
             "CIC-IDS2017": {
                 "attack_recall": 0.96, "false_positive_rate": 0.005,
                 "attack_categories": {"DDoS": {"rows": 150, "recall": 0.90}},
+                "file_sampling": [{"feature_coverage": 1.0}],
             },
             "CIC-IDS2018": {
                 "attack_recall": 0.91, "false_positive_rate": 0.008,
                 "attack_categories": {"DoS": {"rows": 120, "recall": 0.86}},
+                "file_sampling": [{"feature_coverage": 1.0}],
             },
             "UNSW-NB15": {
                 "attack_recall": 0.95, "false_positive_rate": 0.004,
                 "attack_categories": {},
+                "file_sampling": [{"feature_coverage": 1.0}],
             },
         }
         gates = _release_gate_results(evaluation)
@@ -229,7 +232,18 @@ class ReleasePipelineTests(unittest.TestCase):
         self.assertTrue(gates["CIC-IDS2018_attack_recall"]["passed"])
         self.assertTrue(gates["CIC-IDS2017_DDoS_attack_recall"]["passed"])
         self.assertTrue(gates["additional_independent_dataset"]["passed"])
+        self.assertTrue(gates["CIC-IDS2017_feature_schema_coverage"]["passed"])
         self.assertFalse(gates["operational_security_and_reliability"]["passed"])
+
+        low_coverage = {
+            "CIC-IDS2017": {
+                "attack_recall": 0.99, "false_positive_rate": 0.0,
+                "attack_categories": {},
+                "file_sampling": [{"feature_coverage": 0.60}],
+            }
+        }
+        low_coverage_gates = _release_gate_results(low_coverage)
+        self.assertFalse(low_coverage_gates["CIC-IDS2017_feature_schema_coverage"]["passed"])
 
     def test_wilson_interval_bounds(self):
         from release_pipeline import _wilson_interval
