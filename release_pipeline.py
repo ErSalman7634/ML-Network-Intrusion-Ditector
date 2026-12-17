@@ -325,6 +325,46 @@ def evaluate_dataset(model, feature_names, threshold, folder: Path, label_column
     return report
 
 
+def _release_gate_results(evaluations):
+    """Evaluate the documented model-quality gates; operational gates stay separate."""
+    gates = {}
+    for dataset_name, minimum in (("CIC-IDS2017", 0.95), ("CIC-IDS2018", 0.90)):
+        result = evaluations.get(dataset_name)
+        recall = result.get("attack_recall") if result else None
+        gates[f"{dataset_name}_attack_recall"] = {
+            "required": minimum,
+            "observed": recall,
+            "passed": bool(recall is not None and recall >= minimum),
+        }
+    for dataset_name, result in evaluations.items():
+        fpr = result.get("false_positive_rate")
+        gates[f"{dataset_name}_false_positive_rate"] = {
+            "required_max": 0.01,
+            "observed": fpr,
+            "passed": bool(fpr is not None and fpr <= 0.01),
+        }
+        for category, metrics in result.get("attack_categories", {}).items():
+            if metrics.get("rows", 0) >= 100:
+                recall = metrics.get("recall")
+                gates[f"{dataset_name}_{category}_attack_recall"] = {
+                    "required": 0.85,
+                    "observed": recall,
+                    "support": metrics["rows"],
+                    "passed": bool(recall is not None and recall >= 0.85),
+                }
+    required_names = {"cic-ids2017", "cic-ids2018"}
+    has_additional = any(name.casefold() not in required_names for name in evaluations)
+    gates["additional_independent_dataset"] = {
+        "required": True, "observed": has_additional, "passed": has_additional,
+    }
+    gates["operational_security_and_reliability"] = {
+        "required": "separately validated before production",
+        "observed": "not validated by this offline benchmark",
+        "passed": False,
+    }
+    return gates
+
+
 def train_and_evaluate(args):
     if not math.isfinite(args.threshold_beta) or args.threshold_beta <= 0:
         raise ValueError("--threshold-beta must be finite and greater than zero.")
@@ -393,9 +433,12 @@ def train_and_evaluate(args):
         results[name] = evaluate_dataset(
             model, bundle["feature_names"], threshold, Path(folder), args.label_column
         )
+    release_gates = _release_gate_results(results)
     report = {
         "artifact": str(artifact),
         "threshold": threshold,
+        "release_gates": release_gates,
+        "release_gates_passed": all(item["passed"] for item in release_gates.values()),
         "zero_shot_threshold": baseline_threshold,
         "threshold_calibration": calibration,
         "zero_shot_evaluations": zero_shot_results,
