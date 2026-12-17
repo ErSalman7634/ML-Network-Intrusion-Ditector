@@ -139,3 +139,22 @@ The corrected benchmark report showed that pooled CIC calibration allowed a sing
 The UNSW category-balanced training experiment now applies a 3x multiplier to the Fuzzers family after equal aggregate family weighting. This is a targeted hypothesis because Fuzzers calibration recall remained low (34.20%) despite 10,384 training rows. The calibration threshold remains selected from the separate calibration partition. This multiplier is experimental, not a claim of improved holdout performance. The untouched official UNSW test partition remains evaluation-only.
 
 Release gates are unchanged. The next workflow result must demonstrate whether the targeted weighting improves Fuzzers calibration and holdout recall while keeping FPR <= 1%. CIC per-capture calibration must also be assessed on untouched holdouts; if the capture shift persists, do not tune from those holdouts.
+
+
+## December 17, 2026 latest benchmark — run #50122268514
+
+The latest completed cross-dataset workflow [#50122268514](https://github.com/ErSalman7634/ML-Network-Intrusion-Ditector/actions/runs/50122268514) completed all automation steps and uploaded its evidence, but **the release gates failed**. The report is in the `intrusion-cross-dataset-benchmark` artifact.
+
+| Evaluation | Attack recall | False-positive rate | Required |
+|---|---:|---:|---|
+| Mixed CIC-IDS2017 + CIC-IDS2018 model, CIC-IDS2017 holdout | 0.00% | 0.0046% | Recall >=95%; FPR <=1% |
+| Mixed CIC-IDS2017 + CIC-IDS2018 model, CIC-IDS2018 holdout | 0.00% | 0.00% | Recall >=90%; FPR <=1% |
+| Separate UNSW-NB15 model, official test partition | 88.20% overall | 3.86% | FPR <=1%; each attack family >=85% |
+
+The mixed-model calibration selected threshold `0.9986100607920686`. CIC-IDS2017 Friday-morning calibration selected that threshold because its maximum benign score was an extreme outlier; at that threshold its calibration attack recall was 0%. The Thursday WebAttacks calibration capture independently selected `0.05492255486047369` and achieved 96% calibration recall at 0.83% FPR. CIC-IDS2018 calibration selected `0.05096611276395036` and achieved 53.62% calibration recall at 0.94% FPR. Taking the maximum across capture-specific thresholds is therefore excessively conservative and collapses holdout recall. Do not tune against the untouched holdout; redesign calibration using independent, representative captures and report per-capture operating points.
+
+The separate UNSW-NB15 evaluation achieved 39.81% Fuzzers recall (2,413 detected / 6,062; 3,649 missed), below the 85% family gate. The 3x Fuzzers sample-weight experiment did not fix this. Overall UNSW false-positive rate was 3.86%. The CIC-IDS2017-only baseline also failed its recall target (67.17% recall at 0.676% FPR). A successful Actions conclusion means the benchmark executed successfully, not that the model passed.
+
+Feature schema coverage was 100% for the mixed-model holdouts, so the dominant issue in this run is not missing columns alone. Score calibration/domain shift and class/category discrimination remain unresolved. High ROC-AUC and diagnostic holdout thresholds do not override deployed-threshold recall/FPR gates.
+
+**Decision:** PR #17 remains open and unmerged; `main` remains at `ed1be34807b361b187d07354328b4d2829a36201`. Do not release this model for production or enable automatic blocking. Next model work must use training-internal validation and independent calibration data, with final holdouts kept sealed.
