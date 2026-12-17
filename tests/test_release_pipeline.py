@@ -297,6 +297,15 @@ class ReleasePipelineTests(unittest.TestCase):
         self.assertTrue(gates["CIC-IDS2018_attack_recall"]["passed"])
         self.assertTrue(gates["CIC-IDS2017_DDoS_attack_recall"]["passed"])
         self.assertTrue(gates["additional_independent_dataset"]["passed"])
+        # A separate single-dataset model or a CIC-only model cannot satisfy
+        # the same-candidate, three-dataset generalization gate.
+        unsw_only = {"UNSW-NB15": evaluation["UNSW-NB15"]}
+        cic_only = {
+            "CIC-IDS2017": evaluation["CIC-IDS2017"],
+            "CIC-IDS2018": evaluation["CIC-IDS2018"],
+        }
+        self.assertFalse(_release_gate_results(unsw_only)["additional_independent_dataset"]["passed"])
+        self.assertFalse(_release_gate_results(cic_only)["additional_independent_dataset"]["passed"])
         self.assertTrue(gates["CIC-IDS2017_feature_schema_coverage"]["passed"])
         self.assertFalse(gates["operational_security_and_reliability"]["passed"])
 
