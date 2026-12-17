@@ -128,8 +128,9 @@ Interpretation: false positives were rare, but the model missed about 36.7% of a
 ## Important limitations and future improvements
 
 - CIC-IDS2017 is a benchmark dataset from 2017; its traffic may not represent modern networks.
-- The current script uses a stratified random train/test split. Related flows can appear in both partitions, so results may overstate performance on genuinely unseen traffic.
-- A time-based or source-separated evaluation and external validation would provide stronger evidence of generalisation.
+- The current script holds out a complete capture file when at least two CSV files are available. With only one file, it falls back to a clearly labelled stratified row split for demonstration; use `--require-independent` to prevent that fallback.
+- The default decision threshold is selected using F-beta with beta=5 on a validation split drawn only from the training captures. This weights attack recall more heavily than precision; use `--threshold-beta 1` for an F1-oriented threshold or another positive beta to change the trade-off.
+- The published benchmark above used the earlier F1 threshold. Re-run the independent evaluation workflow before quoting metrics for the current default threshold.
 - The current workflow is offline and does not provide live packet capture, alert delivery, or automated response.
 - Future work could add reproducible experiment configuration, saved model artefacts, stronger validation, and a carefully scoped live-data pipeline.
 

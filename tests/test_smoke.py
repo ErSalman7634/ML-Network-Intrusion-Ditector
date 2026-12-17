@@ -9,6 +9,10 @@ from ML_Network_Intrusion_Detector import _clean_capture, split_captures, evalua
 
 
 class DataValidationTests(unittest.TestCase):
+    def test_invalid_threshold_beta_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "threshold_beta"):
+            evaluate(Path("unused"), threshold_beta=0)
+
     def test_missing_label_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Label"):
             _clean_capture(pd.DataFrame({"Flow Duration": [1, 2]}))
