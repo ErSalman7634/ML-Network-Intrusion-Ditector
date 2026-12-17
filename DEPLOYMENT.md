@@ -15,10 +15,10 @@ The model was trained on CICFlowMeter-style flow features. Raw Zeek `conn.log` r
 
 ## Service interface
 
-Run only with a trusted model artifact produced by this repository. Joblib artifacts can execute code when deserialized; never load an artifact from an untrusted source.
+Run only with a trusted model artifact produced by this repository. Joblib artifacts can execute code when deserialized; never load an artifact from an untrusted source. Ingest authentication now supports named producer principals with unique bearer credentials and an explicit `flows:write` authorization scope; unknown credentials receive 401 and authenticated principals without the required scope receive 403. Legacy single-token mode remains for compatibility and should be replaced with per-producer principals before a pilot.
 
 Required environment:
-- `FLOWAI_INGEST_TOKEN`: random bearer secret, at least 32 characters.
+- `FLOWAI_INGEST_PRINCIPALS`: JSON map of producer identities to unique random bearer tokens (32+ characters) and explicit scopes, for example `{"sensor-a":{"token":"<secret>","scopes":["flows:write"]}}`. Each producer has a separately revocable credential. The legacy `FLOWAI_INGEST_TOKEN` is accepted only as a single-principal compatibility fallback.
 - `FLOWAI_WEBHOOK_SECRET`: random HMAC secret, at least 32 characters, if webhook delivery is enabled.
 - `FLOWAI_WEBHOOK_URL`: HTTPS webhook endpoint, optional.
 - `FLOWAI_TLS_CERT` and `FLOWAI_TLS_KEY`: TLS certificate/key paths for non-loopback binding.
