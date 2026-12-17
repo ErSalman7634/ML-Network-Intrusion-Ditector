@@ -175,13 +175,26 @@ def _threshold_from_validation(X, y, beta: float):
     return float(thresholds[int(np.nanargmax(fbeta))])
 
 
+def _wilson_interval(successes: int, total: int, z: float = 1.96):
+    """95% Wilson score interval for a binomial proportion."""
+    if total <= 0:
+        return None
+    p = successes / total
+    denominator = 1 + z * z / total
+    centre = (p + z * z / (2 * total)) / denominator
+    margin = z * math.sqrt((p * (1 - p) + z * z / (4 * total)) / total) / denominator
+    return [max(0.0, centre - margin), min(1.0, centre + margin)]
+
+
 def evaluate_dataset(model, feature_names, threshold, folder: Path, label_column=None):
     files = sorted(Path(folder).glob("*.csv"))
     if not files:
         raise FileNotFoundError(f"No evaluation CSV files found in {folder}")
     actual, predicted, scores, labels = [], [], [], []
+    file_sampling = []
     for path in files:
-        X, y, raw = _extract(_read_csv(path), label_column)
+        frame = _read_csv(path)
+        X, y, raw = _extract(frame, label_column)
         X = X.reindex(columns=feature_names)
         proba = model.predict_proba(X)[:, 1]
         pred = (proba >= threshold).astype("int8")
@@ -189,12 +202,28 @@ def evaluate_dataset(model, feature_names, threshold, folder: Path, label_column
         predicted.extend(pred.tolist())
         scores.extend(proba.tolist())
         labels.extend(raw.astype(str).tolist())
+        file_sampling.append({
+            "file": path.name,
+            "source_rows": int(frame.attrs.get("source_rows", len(frame))),
+            "evaluated_rows": int(len(frame)),
+            "sampling_method": frame.attrs.get("sampling_method", "unknown"),
+        })
     y_true, y_pred = np.asarray(actual), np.asarray(predicted)
+    true_positive = int(((y_true == 1) & (y_pred == 1)).sum())
+    false_negative = int(((y_true == 1) & (y_pred == 0)).sum())
+    false_positive = int(((y_true == 0) & (y_pred == 1)).sum())
+    true_negative = int(((y_true == 0) & (y_pred == 0)).sum())
+    attack_total = true_positive + false_negative
+    benign_total = true_negative + false_positive
     report = {
         "rows": int(len(y_true)),
+        "file_sampling": file_sampling,
         "accuracy": float(accuracy_score(y_true, y_pred)),
         "attack_precision": float(precision_score(y_true, y_pred, zero_division=0)),
         "attack_recall": float(recall_score(y_true, y_pred, zero_division=0)),
+        "attack_recall_95ci_wilson": _wilson_interval(true_positive, attack_total),
+        "false_positive_rate": float(false_positive / benign_total) if benign_total else None,
+        "false_positive_rate_95ci_wilson": _wilson_interval(false_positive, benign_total),
         "attack_f1": float(f1_score(y_true, y_pred, zero_division=0)),
         "confusion_matrix_labels_benign_attack": confusion_matrix(
             y_true, y_pred, labels=[0, 1]).tolist(),
