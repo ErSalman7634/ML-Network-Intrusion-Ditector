@@ -17,8 +17,10 @@ import time
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.compose import ColumnTransformer, make_column_selector
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import OneHotEncoder
 from sklearn.metrics import (
     accuracy_score, classification_report, confusion_matrix, f1_score,
     precision_score, recall_score, roc_auc_score, precision_recall_curve,
@@ -30,7 +32,7 @@ MAX_ROWS_PER_FILE = 100_000
 MAX_INPUT_BYTES = 8 * 1024 * 1024 * 1024
 CSV_CHUNK_ROWS = 25_000
 RANDOM_STATE = 42
-DROP_NAMES = {"flow id", "source ip", "destination ip", "timestamp",
+DROP_NAMES = {"id", "flow id", "source ip", "destination ip", "timestamp",
               "src ip", "dst ip", "srcip", "dstip"}
 
 
@@ -109,10 +111,27 @@ def _extract(frame: pd.DataFrame, label_column: str | None = None):
     else:
         y = (raw_labels.str.casefold() != "benign").astype("int8")
 
-    drop = [c for c in frame.columns if c.casefold() in DROP_NAMES]
-    X = frame.drop(columns=drop, errors="ignore").apply(pd.to_numeric, errors="coerce")
-    X = X.replace([np.inf, -np.inf], np.nan)
+    X = _clean_features(frame)
     return X, y, raw_labels
+
+
+def _clean_features(frame: pd.DataFrame):
+    """Preserve numeric and categorical flow fields for fitted preprocessing."""
+    frame = frame.copy()
+    frame.columns = [str(c).strip() for c in frame.columns]
+    frame = frame.loc[:, ~frame.columns.duplicated()]
+    drop = [c for c in frame.columns if c.casefold() in DROP_NAMES]
+    X = frame.drop(columns=drop, errors="ignore")
+    for column in X.columns:
+        original = X[column]
+        numeric = pd.to_numeric(original, errors="coerce")
+        non_missing = int(original.notna().sum())
+        numeric_count = int(numeric.notna().sum())
+        if non_missing and numeric_count / non_missing >= 0.95:
+            X[column] = numeric.replace([np.inf, -np.inf], np.nan)
+        else:
+            X[column] = original.astype(object).where(original.notna(), np.nan)
+    return X
 
 
 def load_training(folder: Path):
@@ -148,8 +167,19 @@ def _select_features(train: pd.DataFrame, other: pd.DataFrame):
 
 
 def _new_model():
+    numeric = Pipeline([
+        ("imputer", SimpleImputer(strategy="median")),
+    ])
+    categorical = Pipeline([
+        ("imputer", SimpleImputer(strategy="most_frequent")),
+        ("onehot", OneHotEncoder(handle_unknown="ignore")),
+    ])
+    preprocessing = ColumnTransformer([
+        ("numeric", numeric, make_column_selector(dtype_include=np.number)),
+        ("categorical", categorical, make_column_selector(dtype_exclude=np.number)),
+    ], remainder="drop")
     return Pipeline([
-        ("imputer", SimpleImputer(strategy="median", keep_empty_features=False)),
+        ("preprocess", preprocessing),
         ("classifier", RandomForestClassifier(
             n_estimators=250, class_weight="balanced_subsample",
             random_state=RANDOM_STATE, n_jobs=-1, min_samples_leaf=2,
@@ -556,14 +586,9 @@ def infer(args):
 
 
 def _extract_features(frame):
-    frame = frame.copy()
-    frame.columns = [str(c).strip() for c in frame.columns]
-    frame = frame.loc[:, ~frame.columns.duplicated()]
-    drop = [c for c in frame.columns if c.casefold() in DROP_NAMES]
-    X = frame.drop(columns=drop, errors="ignore").apply(pd.to_numeric, errors="coerce")
-    X = X.replace([np.inf, -np.inf], np.nan)
+    X = _clean_features(frame)
     if X.empty:
-        raise ValueError("Inference CSV contains no numeric feature columns.")
+        raise ValueError("Inference CSV contains no usable feature columns.")
     return X, None, None
 
 
