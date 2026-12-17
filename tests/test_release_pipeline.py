@@ -318,6 +318,11 @@ class ReleasePipelineTests(unittest.TestCase):
         self.assertAlmostEqual(weights[2], weights[4])
         self.assertAlmostEqual(weights[3], weights[5])
         self.assertAlmostEqual(weights[2] + weights[3], weights[4] + weights[5])
+        # Fuzzers receive a 3x targeted multiplier after equal-family balancing.
+        y_fuzz = np.array([0, 1, 1, 1, 1])
+        cats_fuzz = ["BENIGN", "Fuzzers", "Fuzzers", "DoS", "DoS"]
+        fuzz_weights = _attack_category_sample_weights(y_fuzz, cats_fuzz)
+        self.assertAlmostEqual(fuzz_weights[1], 3.0 * fuzz_weights[3])
 
     def test_threshold_respects_fpr_budget_and_maximizes_recall(self):
         y = np.array([0] * 1000 + [1] * 1000)
