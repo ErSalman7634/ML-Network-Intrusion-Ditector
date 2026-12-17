@@ -45,10 +45,10 @@ def _clean_capture(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
     frame = frame.drop(columns=drop_cols, errors="ignore")
     X = frame.apply(pd.to_numeric, errors="coerce")
     X = X.replace([np.inf, -np.inf], np.nan)
-    X = X.dropna(axis=1, how="all")
-    X = X.loc[:, X.nunique(dropna=False) > 1]
+    # Do not select/drop features using an entire capture (including a future holdout).
+    # Feature selection is fitted later using training partitions only.
     if X.empty:
-        raise ValueError("No usable numeric feature columns remain after cleaning.")
+        raise ValueError("No numeric feature columns remain after cleaning.")
     return X, y
 
 
@@ -100,6 +100,19 @@ def split_captures(X: pd.DataFrame, y: pd.Series, groups: pd.Series,
     return X_train, X_test, y_train, y_test, "WARNING: row split within one capture (not independent)"
 
 
+def _filter_training_features(X_train: pd.DataFrame, X_other: pd.DataFrame):
+    """Select usable, non-constant columns from training data only."""
+    usable = X_train.columns[X_train.notna().any(axis=0)]
+    X_train = X_train.loc[:, usable]
+    X_other = X_other.reindex(columns=usable)
+    variable = X_train.columns[X_train.nunique(dropna=True) > 1]
+    X_train = X_train.loc[:, variable]
+    X_other = X_other.reindex(columns=variable)
+    if X_train.empty:
+        raise ValueError("No usable variable numeric features remain in the training partition.")
+    return X_train, X_other
+
+
 def evaluate(data_dir: Path, require_independent: bool = False,
              holdout_file: str | None = None, threshold_beta: float = 5.0) -> dict:
     if not np.isfinite(threshold_beta) or threshold_beta <= 0:
@@ -111,9 +124,10 @@ def evaluate(data_dir: Path, require_independent: bool = False,
     )
     # Tune the decision threshold on an internal validation split of training data only.
     # The independent capture-file holdout is never used to select this threshold.
-    X_fit, X_valid, y_fit, y_valid = train_test_split(
+    X_fit_raw, X_valid_raw, y_fit, y_valid = train_test_split(
         X_train, y_train, test_size=0.20, random_state=RANDOM_STATE, stratify=y_train
     )
+    X_fit, X_valid = _filter_training_features(X_fit_raw, X_valid_raw)
     def build_model():
         return Pipeline([
             ("imputer", SimpleImputer(strategy="median", keep_empty_features=False)),
@@ -133,10 +147,12 @@ def evaluate(data_dir: Path, require_independent: bool = False,
     best_index = int(np.nanargmax(fbeta_curve))
     decision_threshold = float(thresholds[best_index])
 
-    # Refit preprocessing and classifier on the complete training partition.
+    # Refit feature selection, preprocessing, and classifier on all training rows.
+    # The independent test capture is transformed using training-selected columns only.
+    X_train_final, X_test_final = _filter_training_features(X_train, X_test)
     model = build_model()
-    model.fit(X_train, y_train)
-    probabilities = model.predict_proba(X_test)[:, 1]
+    model.fit(X_train_final, y_train)
+    probabilities = model.predict_proba(X_test_final)[:, 1]
     predictions = (probabilities >= decision_threshold).astype("int8")
     metrics = {
         "accuracy": accuracy_score(y_test, predictions),
@@ -160,7 +176,7 @@ def evaluate(data_dir: Path, require_independent: bool = False,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, default=Path("data"))
+    parser.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parent / "data")
     parser.add_argument("--require-independent", action="store_true",
                         help="Fail unless the test capture file is separate from training.")
     parser.add_argument("--holdout-file", type=str, default=None,

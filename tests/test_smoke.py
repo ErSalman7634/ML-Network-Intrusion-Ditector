@@ -26,6 +26,25 @@ class DataValidationTests(unittest.TestCase):
         self.assertEqual(X.shape[1], 1)
         self.assertEqual(y.nunique(), 2)
 
+    def test_feature_selection_uses_training_partition_only(self):
+        from ML_Network_Intrusion_Detector import _filter_training_features
+
+        train = pd.DataFrame({
+            "variable": [1.0, 2.0, 3.0, 4.0],
+            "constant": [7.0, 7.0, 7.0, 7.0],
+            "all_missing": [np.nan, np.nan, np.nan, np.nan],
+        })
+        holdout = pd.DataFrame({
+            "variable": [5.0, 6.0],
+            "constant": [7.0, 8.0],
+            "all_missing": [1.0, 2.0],
+            "holdout_only": [9.0, 10.0],
+        })
+        X_train, X_holdout = _filter_training_features(train, holdout)
+        self.assertEqual(list(X_train.columns), ["variable"])
+        self.assertEqual(list(X_holdout.columns), ["variable"])
+        self.assertEqual(X_holdout["variable"].tolist(), [5.0, 6.0])
+
     def test_capture_split_keeps_files_separate(self):
         X = pd.DataFrame({"f1": range(8), "f2": range(8, 16)})
         y = pd.Series([0, 1] * 4)
