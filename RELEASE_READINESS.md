@@ -94,3 +94,17 @@ The `.github/workflows/cross-dataset-benchmark.yml` workflow downloads two CIC-I
 The CIC-IDS2018 CSV collection is approximately 6.4 GiB in total, so the workflow intentionally selects one documented daily capture rather than mirroring the entire dataset or placing datasets in Git history. The selected capture is a cross-dataset stress test, not full-dataset coverage. For full CIC-IDS2018 coverage, run the same pipeline against all processed daily CSV files on a machine with sufficient storage and time.
 
 The workflow uses a pinned public mirror of the UNSW-NB15 train/test partitions because GitHub-hosted runners received HTTP 403 from the official SharePoint download endpoint (the official folder is publicly viewable/downloadable in a browser). It verifies both file SHA-256 hashes and the documented row counts, records the original [UNSW research dataset page](https://research.unsw.edu.au/projects/unsw-nb15-dataset) plus the exact mirror revision, and trains/tests a separate UNSW-NB15 model. This validates the pipeline and numeric-label/category handling on a third dataset. It is a within-UNSW train/test result, not evidence that a CIC-trained model transfers to UNSW; feature semantics differ substantially and must not be treated as interchangeable. The mirror is a convenience copy, not the canonical data host.
+
+
+## December 17 cross-dataset benchmark outcome
+
+The completed GitHub Actions run [#50043863769](https://github.com/ErSalman7634/ML-Network-Intrusion-Ditector/actions/runs/50043863769) passed its automation steps and uploaded reproducible reports/models, but it did **not** pass release gates. The mixed CIC-IDS2017 + CIC-IDS2018 model achieved:
+
+| Holdout | Attack recall | False-positive rate | Accuracy | Feature coverage |
+|---|---:|---:|---:|---:|
+| CIC-IDS2017 Friday DDoS capture | 64.84% | 0.65% | 79.42% | 60.18% |
+| CIC-IDS2018 Wednesday capture | 100.00% | 86.75% | 44.74% | 33.82% |
+
+The CIC-IDS2018 model caught the sampled attacks only by flagging most benign traffic. CIC-IDS2017 recall also remained below its 95% target. The capture schemas were substantially incomplete relative to the training schema (45 missing features in both holdouts), so these results are not acceptable evidence of cross-dataset generalization. The separate UNSW-NB15 train/test run evaluated all 82,332 test rows and achieved 99.99% attack recall, 42.65% false-positive rate, and 80.83% accuracy; it validates the pipeline on UNSW's own feature schema, not transfer from CIC.
+
+A 90% minimum feature-schema-coverage release gate has now been added. These results fail that gate as well as the recall/FPR gates. The PR remains a research hardening change, not a production release. The next modelling milestone is explicit, semantically verified CICFlowMeter feature harmonization and retraining—not lowering the alert threshold.
