@@ -24,6 +24,23 @@ class ReleasePipelineTests(unittest.TestCase):
         self.assertNotIn("Source IP", X.columns)
         self.assertTrue(np.isnan(X.iloc[1, 0]))
 
+    def test_cicflowmeter_feature_aliases_are_harmonized(self):
+        from release_pipeline import _canonicalize_columns
+        older = _canonicalize_columns(pd.DataFrame({
+            " Total Fwd Packets ": [10],
+            " Flow Byts/s ": [100.0],
+            " Fwd Pkt Len Max ": [120],
+        }))
+        newer = _canonicalize_columns(pd.DataFrame({
+            "Tot Fwd Pkts": [10],
+            "Flow Bytes/s": [100.0],
+            "Fwd Packet Length Max": [120],
+        }))
+        self.assertEqual(list(older.columns), list(newer.columns))
+        self.assertEqual(list(older.columns), [
+            "Total Fwd Packets", "Flow Bytes/s", "Fwd Packet Length Max"
+        ])
+
     def test_training_uses_intersection_of_capture_schemas(self):
         from release_pipeline import load_training
         with tempfile.TemporaryDirectory() as directory:
