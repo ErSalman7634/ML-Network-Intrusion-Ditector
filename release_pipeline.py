@@ -374,6 +374,20 @@ def _release_gate_results(evaluations):
             "observed": fpr,
             "passed": bool(fpr is not None and fpr <= 0.01),
         }
+        # A prediction made after imputing most of a foreign schema is not
+        # meaningful evidence of generalization. Require at least 90% of the
+        # training features to exist in every evaluated capture.
+        coverage_values = [
+            item.get("feature_coverage")
+            for item in result.get("file_sampling", [])
+            if item.get("feature_coverage") is not None
+        ]
+        minimum_coverage = min(coverage_values) if coverage_values else None
+        gates[f"{dataset_name}_feature_schema_coverage"] = {
+            "required_min": 0.90,
+            "observed_min": minimum_coverage,
+            "passed": bool(minimum_coverage is not None and minimum_coverage >= 0.90),
+        }
         for category, metrics in result.get("attack_categories", {}).items():
             if metrics.get("rows", 0) >= 100:
                 recall = metrics.get("recall")
