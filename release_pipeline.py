@@ -175,6 +175,40 @@ def _threshold_from_validation(X, y, beta: float):
     return float(thresholds[int(np.nanargmax(fbeta))])
 
 
+def _threshold_from_calibration(model, feature_names, folder: Path, beta: float, label_column=None):
+    """Calibrate the operating threshold on a labelled target-domain calibration set.
+
+    This dataset must be separate from every final evaluation capture. No model
+    fitting or feature selection occurs here; only the decision threshold changes.
+    """
+    files = sorted(Path(folder).glob("*.csv"))
+    if not files:
+        raise FileNotFoundError(f"No calibration CSV files found in {folder}")
+    actual, scores = [], []
+    for path in files:
+        X, y, _ = _extract(_read_csv(path), label_column)
+        X = X.reindex(columns=feature_names)
+        actual.extend(y.tolist())
+        scores.extend(model.predict_proba(X)[:, 1].tolist())
+    y_cal, score_cal = np.asarray(actual), np.asarray(scores)
+    if len(np.unique(y_cal)) != 2:
+        raise ValueError("Calibration dataset must contain both benign and attack rows.")
+    precision, recall, thresholds = precision_recall_curve(y_cal, score_cal)
+    b2 = beta * beta
+    fbeta = (1 + b2) * precision[:-1] * recall[:-1] / (
+        b2 * precision[:-1] + recall[:-1] + 1e-12
+    )
+    if not len(thresholds) or not np.isfinite(fbeta).any():
+        raise ValueError("Unable to select a threshold from the calibration dataset.")
+    return float(thresholds[int(np.nanargmax(fbeta))]), {
+        "rows": int(len(y_cal)),
+        "attack_rows": int(y_cal.sum()),
+        "benign_rows": int((y_cal == 0).sum()),
+        "dataset": str(folder),
+        "method": f"F-beta threshold calibration (beta={beta})",
+    }
+
+
 def _wilson_interval(successes: int, total: int, z: float = 1.96):
     """95% Wilson score interval for a binomial proportion."""
     if total <= 0:
@@ -251,7 +285,8 @@ def train_and_evaluate(args):
     if not math.isfinite(args.threshold_beta) or args.threshold_beta <= 0:
         raise ValueError("--threshold-beta must be finite and greater than zero.")
     X, y = load_training(args.train_dir)
-    threshold = _threshold_from_validation(X, y, args.threshold_beta)
+    baseline_threshold = _threshold_from_validation(X, y, args.threshold_beta)
+    threshold = baseline_threshold
     X_train, _ = _select_features(X, X)
     model = _new_model()
     model.fit(X_train, y)
@@ -278,23 +313,52 @@ def train_and_evaluate(args):
     finally:
         if tmp_path.exists():
             tmp_path.unlink()
-    results = {}
+    calibration = None
+    if args.calibration_dataset:
+        if "=" not in args.calibration_dataset:
+            raise ValueError("--calibration-dataset must use NAME=FOLDER.")
+        calibration_name, calibration_folder = args.calibration_dataset.split("=", 1)
+        if not calibration_name.strip():
+            raise ValueError("Calibration dataset name cannot be empty.")
+        threshold, calibration = _threshold_from_calibration(
+            model, bundle["feature_names"], Path(calibration_folder),
+            args.threshold_beta, args.label_column,
+        )
+        calibration["name"] = calibration_name
+        bundle["threshold"] = threshold
+        bundle["metadata"]["calibration"] = calibration
+        with tempfile.NamedTemporaryFile(dir=artifact.parent, suffix=".tmp", delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+        try:
+            joblib.dump(bundle, tmp_path)
+            os.replace(tmp_path, artifact)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink()
+
+    results, zero_shot_results = {}, {}
     for spec in args.test_dataset:
         if "=" not in spec:
             raise ValueError("Each --test-dataset must use NAME=FOLDER.")
         name, folder = spec.split("=", 1)
         if not name.strip():
             raise ValueError("Dataset name cannot be empty.")
+        zero_shot_results[name] = evaluate_dataset(
+            model, bundle["feature_names"], baseline_threshold, Path(folder), args.label_column
+        )
         results[name] = evaluate_dataset(
             model, bundle["feature_names"], threshold, Path(folder), args.label_column
         )
     report = {
         "artifact": str(artifact),
         "threshold": threshold,
+        "zero_shot_threshold": baseline_threshold,
+        "threshold_calibration": calibration,
+        "zero_shot_evaluations": zero_shot_results,
+        "evaluations": results,
         "training_rows": int(len(y)),
         "training_attack_rows": int(y.sum()),
         "training_benign_rows": int((y == 0).sum()),
-        "evaluations": results,
         "release_status": "NOT_APPROVED",
         "release_note": "Do not approve if any required independent dataset fails the release gates.",
     }
@@ -357,6 +421,8 @@ def main():
     train.add_argument("--artifact", type=Path, default=Path("artifacts/intrusion_model.joblib"))
     train.add_argument("--report", type=Path, default=Path("reports/release_evaluation.json"))
     train.add_argument("--threshold-beta", type=float, default=5.0)
+    train.add_argument("--calibration-dataset", default=None,
+                       help="Optional labelled target-domain calibration set as NAME=FOLDER; keep it separate from all test captures.")
     train.add_argument("--label-column", default=None)
     train.set_defaults(func=train_and_evaluate)
     predict = sub.add_parser("infer")
