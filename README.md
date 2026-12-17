@@ -157,6 +157,20 @@ A December 17, 2026 automated benchmark trained on CIC-IDS2017 and evaluated on 
 
 The model assigned every sampled flow to benign at this threshold. The ROC-AUC indicates useful score ranking, but the deployed operating threshold did not transfer. This is a **release-blocking failure**, not a passing result. The updated workflow compares this CIC-IDS2017-only baseline with a mixed model trained on CIC-IDS2017 plus the separate Friday 16 February CIC-IDS2018 capture, then tests both models on the untouched Wednesday 14 February CIC-IDS2018 capture. This tests whether adding target-domain training examples improves transfer to a different day; it is cross-capture generalization after mixed-dataset training, not zero-shot CIC-IDS2018 transfer.
 
+### Threshold-calibration experiment (not accepted as a fix)
+
+A separate experiment calibrated the threshold on a labelled CIC-IDS2018 Friday 16 February capture and tested on the untouched Wednesday 14 February capture:
+
+| Metric | CIC-IDS2018 holdout |
+|---|---:|
+| Attack recall | 78.80% |
+| False-positive rate | 96.77% |
+| Attack precision | 31.69% |
+| Attack F1 | 45.20% |
+| ROC-AUC | 43.24% |
+
+The calibration improved recall but made nearly all benign flows alert. It failed the 1% false-positive gate and demonstrates that threshold adjustment alone does not fix domain shift. The current GitHub Actions experiment therefore compares CIC-IDS2017-only training against mixed CIC-IDS2017 + CIC-IDS2018 training, with separate untouched capture-day tests.
+
 ## Important limitations and future improvements
 
 - CIC-IDS2017 is a benchmark dataset from 2017; its traffic may not represent modern networks.
