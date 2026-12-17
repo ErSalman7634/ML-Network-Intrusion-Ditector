@@ -249,7 +249,13 @@ def _attack_category_sample_weights(y, categories):
     weights = np.ones(len(y), dtype="float64")
     attack_indices = np.flatnonzero(y.to_numpy() == 1)
     mapped = attack_categories.map(lambda name: len(attack_categories) / (len(counts) * counts[name]))
-    weights[attack_indices] = mapped.to_numpy(dtype="float64")
+    # Targeted experiment: Fuzzers was the only high-support UNSW family with
+    # severe calibration under-recall. Apply a documented 3x family multiplier;
+    # the independent calibration partition still selects the operating point.
+    family_multiplier = attack_categories.str.casefold().map(
+        lambda name: 3.0 if name == "fuzzers" else 1.0
+    )
+    weights[attack_indices] = (mapped * family_multiplier).to_numpy(dtype="float64")
     return weights
 
 
@@ -338,17 +344,36 @@ def _threshold_from_calibration(model, feature_names, folder: Path, beta: float,
     if not files:
         raise FileNotFoundError(f"No calibration CSV files found in {folder}")
     actual, scores, labels = [], [], []
+    per_file_calibration = []
     for path in files:
         X, y, raw = _extract(_read_csv(path), label_column)
         X = X.reindex(columns=feature_names)
+        file_scores = model.predict_proba(X)[:, 1]
+        if len(np.unique(y)) != 2:
+            raise ValueError(f"Calibration capture must contain benign and attack rows: {path.name}")
+        file_threshold = _threshold_at_fpr_limit(y, file_scores, max_fpr=0.01)
+        file_predicted = file_scores >= file_threshold
+        benign_file = (y.to_numpy() == 0)
+        attack_file = (y.to_numpy() == 1)
+        per_file_calibration.append({
+            "file": path.name,
+            "rows": int(len(y)),
+            "benign_rows": int(benign_file.sum()),
+            "attack_rows": int(attack_file.sum()),
+            "selected_threshold": float(file_threshold),
+            "calibration_fpr": float(file_predicted[benign_file].mean()),
+            "calibration_attack_recall": float(file_predicted[attack_file].mean()),
+        })
         actual.extend(y.tolist())
-        scores.extend(model.predict_proba(X)[:, 1].tolist())
+        scores.extend(file_scores.tolist())
         labels.extend(raw.astype(str).tolist())
     y_cal, score_cal = np.asarray(actual), np.asarray(scores)
     label_cal = np.asarray(labels, dtype=str)
     if len(np.unique(y_cal)) != 2:
         raise ValueError("Calibration dataset must contain both benign and attack rows.")
-    threshold = _threshold_at_fpr_limit(y_cal, score_cal, max_fpr=0.01)
+    # Use the strictest per-capture threshold. This is calibration-only and
+    # guards against one large capture masking a noisier benign distribution.
+    threshold = float(max(item["selected_threshold"] for item in per_file_calibration))
 
     def score_quantiles(mask):
         selected = score_cal[mask]
@@ -379,6 +404,8 @@ def _threshold_from_calibration(model, feature_names, folder: Path, beta: float,
         "benign_score_quantiles": score_quantiles(benign_mask),
         "attack_score_quantiles": score_quantiles(attack_mask),
         "attack_categories": categories,
+        "per_file_calibration": per_file_calibration,
+        "threshold_method": "maximum per-capture threshold; each capture independently constrained to FPR <= 1%",
         "dataset": str(folder),
         "method": "maximum attack recall subject to validation FPR <= 1%",
         "max_false_positive_rate": 0.01,
