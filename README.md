@@ -141,6 +141,10 @@ The December 17, 2026 GitHub Actions rerun used Tuesday and Wednesday captures f
 
 This is a real independent capture-file result, but attack recall remains below the proposed 95% CIC-IDS2017 release gate. It is not production approval. [Open the December 17 benchmark run](https://github.com/ErSalman7634/ML-Network-Intrusion-Ditector/actions/runs/50040264368).
 
+## Cross-dataset transfer warning
+
+A separate research comparison (PR #13; not merged into the main detector) evaluated candidate models on capture files from CIC-IDS2017 and a different CIC-IDS2018 dataset. Its selected Random Forest candidate achieved 63.75% attack recall on the CIC-IDS2017 holdout but only 20.42% on CIC-IDS2018 (45,639 sampled attacks missed). This is evidence of severe dataset/domain shift, not a production validation result. Do not deploy the model as a network security control or use it to automatically block traffic.
+
 ## Cross-dataset generalization: initial zero-shot CIC-IDS2018 result
 
 A December 17, 2026 automated benchmark trained on CIC-IDS2017 and evaluated on a separate CIC-IDS2018 capture (100,000 uniformly sampled flows). With the training-derived decision threshold:
