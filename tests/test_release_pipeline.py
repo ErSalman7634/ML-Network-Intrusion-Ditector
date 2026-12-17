@@ -324,6 +324,26 @@ class ReleasePipelineTests(unittest.TestCase):
         fuzz_weights = _attack_category_sample_weights(y_fuzz, cats_fuzz)
         self.assertAlmostEqual(fuzz_weights[1], 10.0 * fuzz_weights[3])
 
+    def test_attack_family_diagnostics_use_only_supplied_training_rows(self):
+        from release_pipeline import _attack_family_feature_diagnostics
+        X = pd.DataFrame({
+            "rate": [1.0, 1.2, 9.0, 10.0, 4.0],
+            "constant": [5.0, 5.0, 5.0, 5.0, 5.0],
+        })
+        y = np.array([0, 0, 1, 1, 1])
+        categories = ["BENIGN", "BENIGN", "Fuzzers", "Fuzzers", "Shellcode"]
+        result = _attack_family_feature_diagnostics(X, y, categories)
+        fuzzers = result["families"]["Fuzzers"]
+        self.assertEqual(fuzzers["training_rows"], 2)
+        self.assertEqual(fuzzers["top_numeric_separators_vs_benign"][0]["feature"], "rate")
+        self.assertGreater(
+            fuzzers["top_numeric_separators_vs_benign"][0]["standardized_mean_difference_vs_benign"],
+            1.0,
+        )
+        self.assertNotIn("constant", [
+            item["feature"] for item in fuzzers["top_numeric_separators_vs_benign"]
+        ])
+
     def test_threshold_respects_fpr_budget_and_maximizes_recall(self):
         y = np.array([0] * 1000 + [1] * 1000)
         scores = np.concatenate([
