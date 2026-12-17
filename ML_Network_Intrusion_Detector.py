@@ -101,7 +101,7 @@ def split_captures(X: pd.DataFrame, y: pd.Series, groups: pd.Series,
 
 
 def evaluate(data_dir: Path, require_independent: bool = False,
-             holdout_file: str | None = None, threshold_beta: float = 2.0) -> dict:
+             holdout_file: str | None = None, threshold_beta: float = 5.0) -> dict:
     if not np.isfinite(threshold_beta) or threshold_beta <= 0:
         raise ValueError("threshold_beta must be a finite number greater than zero.")
     X, y, groups = load_captures(data_dir)
@@ -165,7 +165,7 @@ def main():
                         help="Fail unless the test capture file is separate from training.")
     parser.add_argument("--holdout-file", type=str, default=None,
                         help="Exact capture filename to hold out; defaults to the last sorted filename.")
-    parser.add_argument("--threshold-beta", type=float, default=2.0,
+    parser.add_argument("--threshold-beta", type=float, default=5.0,
                         help="Use F-beta on training-only validation data; beta>1 favors attack recall.")
     args = parser.parse_args()
     result = evaluate(args.data_dir, require_independent=args.require_independent,
