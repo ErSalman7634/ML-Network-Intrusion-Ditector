@@ -71,7 +71,7 @@ A release candidate must satisfy every gate on frozen, independently held-out da
 | Attack recall, CIC-IDS2018 holdout | >= 90% |
 | Attack recall, each attack category with >= 100 examples | >= 85% |
 | False-positive rate on benign traffic, each dataset | <= 1% |
-| Independent datasets | CIC-IDS2017 + CIC-IDS2018 + at least one additional dataset |
+| Independent datasets | The same candidate model must be evaluated on CIC-IDS2017 + CIC-IDS2018 + at least one additional dataset with documented feature harmonization |
 | Reproducibility | same pinned environment/config produces equivalent metrics and artifact metadata |
 | Inference | schema validation, missing/extra feature handling, bounded input, deterministic output tests |
 | Operational security | authenticated ingestion, encryption in transit/at rest as applicable, access controls, audit logs, retention policy |
