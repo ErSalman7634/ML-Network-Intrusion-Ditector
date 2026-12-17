@@ -118,6 +118,13 @@ class ReleasePipelineTests(unittest.TestCase):
         self.assertEqual(list(X.columns), ["Flow Duration"])
         self.assertEqual(len(X), 2)
 
+    def test_inference_canonicalizes_cicflowmeter_aliases(self):
+        X, _, _ = _extract_features(pd.DataFrame({
+            "Tot Fwd Pkts": [2, 4],
+            "Flow Byts/s": [100.0, 200.0],
+        }))
+        self.assertEqual(list(X.columns), ["Total Fwd Packets", "Flow Bytes/s"])
+
     def test_train_save_evaluate_and_offline_inference_end_to_end(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
