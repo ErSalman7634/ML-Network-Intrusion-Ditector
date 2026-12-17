@@ -122,6 +122,17 @@ def evaluate(data_dir: Path, require_independent: bool = False,
         X, y, groups, require_independent=require_independent,
         holdout_file=holdout_file,
     )
+    # Fail with an actionable message before sklearn raises a less useful
+    # stratification error on tiny or highly imbalanced training captures.
+    class_counts = y_train.value_counts()
+    validation_rows = int(np.ceil(len(y_train) * 0.20))
+    fit_rows = len(y_train) - validation_rows
+    if class_counts.min() < 2 or validation_rows < 2 or fit_rows < 2:
+        raise ValueError(
+            "Training captures need at least two rows per class and enough total "
+            "rows for both stratified fit and validation partitions."
+        )
+
     # Tune the decision threshold on an internal validation split of training data only.
     # The independent capture-file holdout is never used to select this threshold.
     X_fit_raw, X_valid_raw, y_fit, y_valid = train_test_split(

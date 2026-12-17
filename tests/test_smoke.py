@@ -63,6 +63,23 @@ class DataValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "two CSV"):
             split_captures(X, y, groups, True)
 
+    def test_tiny_training_capture_fails_with_actionable_message(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, offset in [("a.csv", 0), ("b.csv", 100)]:
+                rows = []
+                for i in range(4):
+                    label = "BENIGN" if i % 2 == 0 else "DoS"
+                    rows.append({
+                        "Flow Duration": offset + i + 1,
+                        "Total Fwd Packets": i + 1,
+                        "Total Backward Packets": i + 2,
+                        "Label": label,
+                    })
+                pd.DataFrame(rows).to_csv(root / name, index=False)
+            with self.assertRaisesRegex(ValueError, "at least two rows per class"):
+                evaluate(root, require_independent=True)
+
     def test_actual_pipeline_runs_on_two_capture_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
