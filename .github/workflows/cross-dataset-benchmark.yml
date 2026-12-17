@@ -27,7 +27,7 @@ jobs:
       - name: Download CIC-IDS2017 training and capture holdout
         run: |
           set -euo pipefail
-          mkdir -p data/cicids2017_train data/cicids2017_holdout data/cicids2018_calibration data/cicids2018_holdout reports
+          mkdir -p data/cicids2017_train data/cicids2017_holdout data/cicids2018_calibration data/cicids2018_holdout data/unsw_nb15_train data/unsw_nb15_test reports
           base="https://huggingface.co/datasets/c01dsnap/CIC-IDS2017/resolve/main"
           curl -fL --retry 5 --retry-all-errors "$base/Tuesday-WorkingHours.pcap_ISCX.csv" -o data/cicids2017_train/tuesday.csv
           curl -fL --retry 5 --retry-all-errors "$base/Wednesday-workingHours.pcap_ISCX.csv" -o data/cicids2017_train/wednesday.csv
@@ -40,14 +40,24 @@ jobs:
           curl -fL --retry 5 --retry-all-errors "$base/Wednesday-14-02-2018_TrafficForML_CICFlowMeter.csv" -o data/cicids2018_holdout/wednesday-14-02-2018.csv
           test -s data/cicids2018_calibration/friday-16-02-2018.csv
           test -s data/cicids2018_holdout/wednesday-14-02-2018.csv
+      - name: Download official UNSW-NB15 train and test partitions
+        run: |
+          set -euo pipefail
+          base="https://unsw-my.sharepoint.com/personal/z5025758_ad_unsw_edu_au/_layouts/15/download.aspx"
+          curl -fL --retry 5 --retry-all-errors "$base?UniqueId=49413d38-3330-4358-bfa2-0349031198a5" -o data/unsw_nb15_train/UNSW_NB15_training-set.csv
+          curl -fL --retry 5 --retry-all-errors "$base?UniqueId=2a810f6a-cc3d-4d98-909e-37489d8daf98" -o data/unsw_nb15_test/UNSW_NB15_testing-set.csv
+          test -s data/unsw_nb15_train/UNSW_NB15_training-set.csv
+          test -s data/unsw_nb15_test/UNSW_NB15_testing-set.csv
       - name: Record dataset provenance and checksums
         run: |
           {
             echo "CIC-IDS2017 source: https://huggingface.co/datasets/c01dsnap/CIC-IDS2017"
             echo "CIC-IDS2018 official source: https://www.unb.ca/cic/datasets/ids-2018.html"
             echo "CIC-IDS2018 AWS bucket: s3://cse-cic-ids2018/Processed Traffic Data for ML Algorithms/"
+            echo "UNSW-NB15 official source: https://research.unsw.edu.au/projects/unsw-nb15-dataset"
+            echo "UNSW-NB15 public SharePoint folder: https://unsw-my.sharepoint.com/:f:/g/personal/z5025758_ad_unsw_edu_au/EnuQZZn3XuNBjgfcUu4DIVMBLCHyoLHqOswirpOQifr1ag?e=gKWkLS"
             date -u +"Downloaded UTC: %Y-%m-%dT%H:%M:%SZ"
-            sha256sum data/cicids2017_train/*.csv data/cicids2017_holdout/*.csv data/cicids2018_calibration/*.csv data/cicids2018_holdout/*.csv
+            sha256sum data/cicids2017_train/*.csv data/cicids2017_holdout/*.csv data/cicids2018_calibration/*.csv data/cicids2018_holdout/*.csv data/unsw_nb15_train/*.csv data/unsw_nb15_test/*.csv
           } > reports/dataset-provenance.txt
       - name: Run release pipeline unit tests
         run: python -m unittest discover -s tests -p "test_release_pipeline.py" -v
@@ -60,6 +70,14 @@ jobs:
             --calibration-dataset CIC-IDS2018-calibration=data/cicids2018_calibration \
             --artifact artifacts/intrusion_model.joblib \
             --report reports/cross-dataset-evaluation.json \
+            --threshold-beta 5
+      - name: Run separate UNSW-NB15 official train/test benchmark
+        run: |
+          python release_pipeline.py train-evaluate \
+            --train-dir data/unsw_nb15_train \
+            --test-dataset UNSW-NB15=data/unsw_nb15_test \
+            --artifact artifacts/unsw_nb15_model.joblib \
+            --report reports/unsw-nb15-evaluation.json \
             --threshold-beta 5
       - name: Upload benchmark evidence
         uses: actions/upload-artifact@v4
