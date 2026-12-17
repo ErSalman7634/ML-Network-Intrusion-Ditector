@@ -6,7 +6,7 @@
 
 ## Cross-dataset experiment
 
-The new `release_pipeline.py` utility trains on one or more CIC-IDS2017 capture CSVs and evaluates the saved model on each separately supplied dataset folder. Threshold selection uses only an internal split of the training data. Evaluation datasets are not used to select features, fit preprocessing, or tune thresholds.
+The `release_pipeline.py` utility trains on CIC-IDS2017 capture CSVs and evaluates the model on separate captures. Its default threshold is selected only from an internal CIC-IDS2017 training split (zero-shot mode). An optional labelled `--calibration-dataset NAME=FOLDER` can recalibrate only the decision threshold for a new domain; it must be a separate capture and must never overlap with final test captures. Reports retain both zero-shot metrics (training-derived threshold) and calibrated metrics so target-domain adaptation is not misrepresented as zero-shot generalization.
 
 Install dependencies and prepare data folders:
 
@@ -26,13 +26,14 @@ python release_pipeline.py train-evaluate \
   --test-dataset CIC-IDS2017=data/cicids2017_holdout \
   --test-dataset CIC-IDS2018=data/cicids2018_holdout \
   --test-dataset UNSW-NB15=data/unsw_nb15_holdout \
+  --calibration-dataset CIC-IDS2018-calibration=data/cicids2018_calibration \
   --artifact artifacts/intrusion_model.joblib \
   --report reports/release_evaluation.json
 ```
 
 Repeat `--test-dataset NAME=FOLDER` for every independent dataset. Each CSV must contain a `Label` or `Class` column; use `--label-column` when a dataset uses a different name. UNSW-NB15 files with numeric `label` values (0=benign, 1=attack) are handled explicitly; when `attack_cat` is present it is retained for per-category reporting and excluded from model features. Other datasets with numeric targets must be checked against their source documentation before evaluation. Feature columns are aligned to the training schema; absent target features become missing and are imputed by the training-fitted pipeline. This is a baseline harmonization strategy, not proof that semantically different features are equivalent. Confirm feature definitions/units before interpreting results.
 
-The report includes binary metrics, confusion matrices, per-attack-label counts, missed detections, and per-category recall. Attack labels are preserved for reporting while the model remains binary (Benign vs Attack). It does not provide reliable multiclass attack-family classification.
+The report includes zero-shot and calibrated binary metrics, confusion matrices, per-attack-label counts, missed detections, and per-category recall. The calibration set must be a distinct labelled capture; do not reuse it as a test set. A calibrated result is target-domain threshold adaptation, not zero-shot generalization. Attack labels are preserved for reporting while the model remains binary (Benign vs Attack). It does not provide reliable multiclass attack-family classification.
 
 ## Model persistence and offline inference
 
@@ -48,7 +49,7 @@ python release_pipeline.py infer \
   --alerts-jsonl reports/alerts.jsonl
 ```
 
-The optional alert log is local JSONL and records row number, score, and threshold; it deliberately omits raw flow fields. Input is restricted to local CSV files, capped at 256 MiB and 100,000 rows per file. This is **not** live packet capture, a network listener, an alert-delivery service, or automated response. Integrate only with a separately reviewed, authenticated flow exporter and a monitored alert transport before any deployment.
+The optional alert log is local JSONL and records row number, score, and threshold; it deliberately omits raw flow fields. Input is restricted to local CSV files, capped at 8 GiB per file and deterministically sampled to at most 100,000 rows. The current offline inference command uses the same sampler; it is not a full-file streaming inference service. This is **not** live packet capture, a network listener, an alert-delivery service, or automated response. Integrate only with a separately reviewed, authenticated flow exporter and a monitored alert transport before any deployment.
 
 ## Additional independent datasets
 
