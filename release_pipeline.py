@@ -379,9 +379,13 @@ def _threshold_from_calibration(model, feature_names, folder: Path, beta: float,
     label_cal = np.asarray(labels, dtype=str)
     if len(np.unique(y_cal)) != 2:
         raise ValueError("Calibration dataset must contain both benign and attack rows.")
-    # Use the strictest per-capture threshold. This is calibration-only and
-    # guards against one large capture masking a noisier benign distribution.
-    threshold = float(max(item["selected_threshold"] for item in per_file_calibration))
+    # Select one threshold from the pooled, independently labelled calibration
+    # rows. Taking the maximum of per-capture thresholds can let one extreme
+    # benign outlier force a near-1.0 threshold and suppress all attack recall.
+    # Keep per-capture FPR/recall diagnostics above so domain-specific failures
+    # remain visible; the pooled threshold is not a guarantee of <=1% FPR in
+    # every individual capture and must be checked on untouched holdouts.
+    threshold = _threshold_at_fpr_limit(y_cal, score_cal, max_fpr=0.01)
 
     def score_quantiles(mask):
         selected = score_cal[mask]
@@ -413,7 +417,7 @@ def _threshold_from_calibration(model, feature_names, folder: Path, beta: float,
         "attack_score_quantiles": score_quantiles(attack_mask),
         "attack_categories": categories,
         "per_file_calibration": per_file_calibration,
-        "threshold_method": "maximum per-capture threshold; each capture independently constrained to FPR <= 1%",
+        "threshold_method": "pooled calibration rows constrained to aggregate FPR <= 1%; per-capture metrics reported separately",
         "dataset": str(folder),
         "method": "maximum attack recall subject to validation FPR <= 1%",
         "max_false_positive_rate": 0.01,
