@@ -80,10 +80,68 @@ def _read_csv(path: Path) -> pd.DataFrame:
     return sample
 
 
-def _extract(frame: pd.DataFrame, label_column: str | None = None):
+_FEATURE_ALIASES = {
+    "dst port": "Destination Port",
+    "destination port": "Destination Port",
+    "tot fwd pkts": "Total Fwd Packets",
+    "total fwd packets": "Total Fwd Packets",
+    "tot bwd pkts": "Total Backward Packets",
+    "total backward packets": "Total Backward Packets",
+    "totlen fwd pkts": "Total Length of Fwd Packets",
+    "total length of fwd packets": "Total Length of Fwd Packets",
+    "totlen bwd pkts": "Total Length of Bwd Packets",
+    "total length of bwd packets": "Total Length of Bwd Packets",
+    "fwd pkt len max": "Fwd Packet Length Max",
+    "fwd pkt len min": "Fwd Packet Length Min",
+    "fwd pkt len mean": "Fwd Packet Length Mean",
+    "fwd pkt len std": "Fwd Packet Length Std",
+    "bwd pkt len max": "Bwd Packet Length Max",
+    "bwd pkt len min": "Bwd Packet Length Min",
+    "bwd pkt len mean": "Bwd Packet Length Mean",
+    "bwd pkt len std": "Bwd Packet Length Std",
+    "pkt len min": "Packet Length Min",
+    "pkt len max": "Packet Length Max",
+    "pkt len mean": "Packet Length Mean",
+    "pkt len std": "Packet Length Std",
+    "pkt len var": "Packet Length Variance",
+    "flow byts/s": "Flow Bytes/s",
+    "flow bytes/s": "Flow Bytes/s",
+    "flow pkts/s": "Flow Packets/s",
+    "flow packets/s": "Flow Packets/s",
+    "fwd pkts/s": "Fwd Packets/s",
+    "bwd pkts/s": "Bwd Packets/s",
+    "fwd header len": "Fwd Header Length",
+    "bwd header len": "Bwd Header Length",
+    "fwd act data pkts": "Fwd Act Data Packets",
+    "subflow fwd pkts": "Subflow Fwd Packets",
+    "subflow bwd pkts": "Subflow Bwd Packets",
+    "init fwd win byts": "Init Fwd Win Bytes",
+    "init bwd win byts": "Init Bwd Win Bytes",
+    "fwd seg size avg": "Fwd Segment Size Avg",
+    "bwd seg size avg": "Bwd Segment Size Avg",
+    "fin flag cnt": "FIN Flag Count",
+    "syn flag cnt": "SYN Flag Count",
+    "rst flag cnt": "RST Flag Count",
+    "psh flag cnt": "PSH Flag Count",
+    "ack flag cnt": "ACK Flag Count",
+    "urg flag cnt": "URG Flag Count",
+    "ece flag cnt": "ECE Flag Count",
+}
+
+
+def _canonicalize_columns(frame: pd.DataFrame) -> pd.DataFrame:
+    """Map known CICFlowMeter 2017/2018 header aliases to shared feature names."""
     frame = frame.copy()
-    frame.columns = [str(c).strip() for c in frame.columns]
-    frame = frame.loc[:, ~frame.columns.duplicated()]
+    renamed = []
+    for column in frame.columns:
+        cleaned = str(column).strip()
+        renamed.append(_FEATURE_ALIASES.get(cleaned.casefold(), cleaned))
+    frame.columns = renamed
+    return frame.loc[:, ~frame.columns.duplicated()]
+
+
+def _extract(frame: pd.DataFrame, label_column: str | None = None):
+    frame = _canonicalize_columns(frame)
     labels = {str(c).casefold(): c for c in frame.columns}
     label_col = label_column or labels.get("label") or labels.get("class")
     if label_col not in frame.columns:
