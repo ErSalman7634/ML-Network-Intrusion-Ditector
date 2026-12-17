@@ -40,14 +40,14 @@ jobs:
           curl -fL --retry 5 --retry-all-errors "$base/Wednesday-14-02-2018_TrafficForML_CICFlowMeter.csv" -o data/cicids2018_holdout/wednesday-14-02-2018.csv
           test -s data/cicids2018_calibration/friday-16-02-2018.csv
           test -s data/cicids2018_holdout/wednesday-14-02-2018.csv
-      - name: Download official UNSW-NB15 train and test partitions
+      - name: Download pinned UNSW-NB15 mirror of official partitions
         run: |
           set -euo pipefail
-          base="https://unsw-my.sharepoint.com/personal/z5025758_ad_unsw_edu_au/_layouts/15/download.aspx"
-          curl -fL --retry 5 --retry-all-errors "$base?UniqueId=49413d38-3330-4358-bfa2-0349031198a5" -o data/unsw_nb15_train/UNSW_NB15_training-set.csv
-          curl -fL --retry 5 --retry-all-errors "$base?UniqueId=2a810f6a-cc3d-4d98-909e-37489d8daf98" -o data/unsw_nb15_test/UNSW_NB15_testing-set.csv
-          test -s data/unsw_nb15_train/UNSW_NB15_training-set.csv
-          test -s data/unsw_nb15_test/UNSW_NB15_testing-set.csv
+          base="https://huggingface.co/datasets/Mouwiya/UNSW-NB15-small/resolve/6f5f54594dfc80c84264aec4c7cc3d9b162f1e2f"
+          curl -fL --retry 5 --retry-all-errors "$base/UNSW_NB15_training-set.csv" -o data/unsw_nb15_train/UNSW_NB15_training-set.csv
+          curl -fL --retry 5 --retry-all-errors "$base/UNSW_NB15_testing-set.csv" -o data/unsw_nb15_test/UNSW_NB15_testing-set.csv
+          echo "bec7dd5ec88dc2a0ccc7a07879d338395ed7421750f675fd0339e07dfe0648fa  data/unsw_nb15_train/UNSW_NB15_training-set.csv" | sha256sum --check
+          echo "734fe6642edf758f7c94d7d9149426b49d202fe8e7bf0bef47392489c3c0a559  data/unsw_nb15_test/UNSW_NB15_testing-set.csv" | sha256sum --check
           python - <<'PY'
           import pandas as pd
           train = pd.read_csv("data/unsw_nb15_train/UNSW_NB15_training-set.csv")
@@ -56,7 +56,7 @@ jobs:
           assert len(test) == 82332, f"Unexpected UNSW testing rows: {len(test)}"
           for frame in (train, test):
               assert {"label", "attack_cat"}.issubset({str(c).casefold() for c in frame.columns})
-          print(f"Verified official UNSW partitions: train={len(train)}, test={len(test)}")
+          print(f"Verified pinned UNSW partitions: train={len(train)}, test={len(test)}")
           PY
       - name: Record dataset provenance and checksums
         run: |
@@ -64,8 +64,10 @@ jobs:
             echo "CIC-IDS2017 source: https://huggingface.co/datasets/c01dsnap/CIC-IDS2017"
             echo "CIC-IDS2018 official source: https://www.unb.ca/cic/datasets/ids-2018.html"
             echo "CIC-IDS2018 AWS bucket: s3://cse-cic-ids2018/Processed Traffic Data for ML Algorithms/"
-            echo "UNSW-NB15 official source: https://research.unsw.edu.au/projects/unsw-nb15-dataset"
-            echo "UNSW-NB15 public SharePoint folder: https://unsw-my.sharepoint.com/:f:/g/personal/z5025758_ad_unsw_edu_au/EnuQZZn3XuNBjgfcUu4DIVMBLCHyoLHqOswirpOQifr1ag?e=gKWkLS"
+            echo "UNSW-NB15 original source: https://research.unsw.edu.au/projects/unsw-nb15-dataset"
+            echo "UNSW-NB15 pinned public mirror: https://huggingface.co/datasets/Mouwiya/UNSW-NB15-small/tree/6f5f54594dfc80c84264aec4c7cc3d9b162f1e2f"
+            echo "UNSW-NB15 official SharePoint link: https://unsw-my.sharepoint.com/:f:/g/personal/z5025758_ad_unsw_edu_au/EnuQZZn3XuNBjgfcUu4DIVMBLCHyoLHqOswirpOQifr1ag?e=gKWkLS"
+            echo "UNSW-NB15 mirror commit: 6f5f54594dfc80c84264aec4c7cc3d9b162f1e2f"
             date -u +"Downloaded UTC: %Y-%m-%dT%H:%M:%SZ"
             sha256sum data/cicids2017_train/*.csv data/cicids2017_holdout/*.csv data/cicids2018_calibration/*.csv data/cicids2018_holdout/*.csv data/unsw_nb15_train/*.csv data/unsw_nb15_test/*.csv
           } > reports/dataset-provenance.txt
