@@ -155,7 +155,7 @@ A December 17, 2026 automated benchmark trained on CIC-IDS2017 and evaluated on 
 | False-positive rate | 0.00% |
 | Missed attacks | 57,311 / 57,311 |
 
-The model assigned every sampled flow to benign at this threshold. The ROC-AUC indicates useful score ranking, but the deployed operating threshold did not transfer. This is a **release-blocking failure**, not a passing result. The updated workflow now uses a separate CIC-IDS2018 calibration capture (Friday 16 February) and an untouched CIC-IDS2018 test capture (Wednesday 14 February), reporting both zero-shot and calibrated results. Calibration results must not be described as zero-shot generalization.
+The model assigned every sampled flow to benign at this threshold. The ROC-AUC indicates useful score ranking, but the deployed operating threshold did not transfer. This is a **release-blocking failure**, not a passing result. The updated workflow compares this CIC-IDS2017-only baseline with a mixed model trained on CIC-IDS2017 plus the separate Friday 16 February CIC-IDS2018 capture, then tests both models on the untouched Wednesday 14 February CIC-IDS2018 capture. This tests whether adding target-domain training examples improves transfer to a different day; it is cross-capture generalization after mixed-dataset training, not zero-shot CIC-IDS2018 transfer.
 
 ## Important limitations and future improvements
 
