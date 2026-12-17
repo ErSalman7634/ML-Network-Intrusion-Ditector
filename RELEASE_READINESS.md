@@ -2,19 +2,21 @@
 
 ## Current release status
 
-**Not approved for production.** The detector is an offline research/academic prototype. The latest zero-shot CIC-IDS2018 sample achieved 0% attack recall and missed all 57,311 sampled attacks at the training-derived threshold (ROC-AUC 94.81%). This is a critical cross-dataset operating-threshold/generalization failure. A separate target-domain calibration and untouched test capture are now automated, but calibrated performance has not yet passed release gates. Do not deploy it to block traffic or make unattended security decisions.
+**Not approved for production.** The detector remains an offline research/academic prototype. A mixed CIC-IDS2017 + CIC-IDS2018 experiment previously improved attack recall on separate captures, but CIC-IDS2017 false-positive rate remained above the 1% release target. The latest workflow now calibrates one global threshold on two independent, labelled calibration captures (one per CIC dataset) and evaluates only on separate untouched holdouts. That latest benchmark is still running; no passing holdout result is claimed. Do not deploy it to block traffic or make unattended security decisions.
 
 ## Cross-dataset experiment
 
-The `release_pipeline.py` utility trains on CIC-IDS2017 capture CSVs and evaluates the model on separate captures. Its default threshold is selected only from an internal CIC-IDS2017 training split (zero-shot mode). An optional labelled `--calibration-dataset NAME=FOLDER` can recalibrate only the decision threshold for a new domain; it must be a separate capture and must never overlap with final test captures. Reports retain both zero-shot metrics (training-derived threshold) and calibrated metrics so target-domain adaptation is not misrepresented as zero-shot generalization.
+The `release_pipeline.py` utility trains on CIC-IDS2017 and CIC-IDS2018 training captures and evaluates the model on separate captures. Its zero-shot threshold is selected only from an internal training split. Repeat `--calibration-dataset NAME=FOLDER` for each independent labelled calibration domain. The pipeline selects the maximum of the per-domain thresholds, each chosen to meet the 1% calibration FPR budget. Calibration captures must be separate from training and final test captures. Reports retain zero-shot and calibrated metrics; threshold adaptation is not zero-shot generalization.
 
 Install dependencies and prepare data folders:
 
 ```text
 data/
   cicids2017_train/       # CIC-IDS2017 training captures only
-  cicids2017_holdout/     # untouched capture(s), never used for fitting
-  cicids2018_calibration/ # labelled target-domain calibration capture(s), not used for final metrics
+  cicids2017_calibration/ # labelled independent calibration capture(s), not used for fitting/final metrics
+  cicids2017_holdout/     # untouched capture(s), never used for fitting or calibration
+  cicids2018_train/       # separate CIC-IDS2018 training capture(s)
+  cicids2018_calibration/ # labelled independent calibration capture(s), not used for fitting/final metrics
   cicids2018_holdout/     # untouched CIC-IDS2018 capture(s)
   unsw_nb15_holdout/      # optional independent dataset
 ```
@@ -27,6 +29,7 @@ python release_pipeline.py train-evaluate \
   --test-dataset CIC-IDS2017=data/cicids2017_holdout \
   --test-dataset CIC-IDS2018=data/cicids2018_holdout \
   --test-dataset UNSW-NB15=data/unsw_nb15_holdout \
+  --calibration-dataset CIC-IDS2017-calibration=data/cicids2017_calibration \\
   --calibration-dataset CIC-IDS2018-calibration=data/cicids2018_calibration \
   --artifact artifacts/intrusion_model.joblib \
   --report reports/release_evaluation.json
@@ -34,7 +37,7 @@ python release_pipeline.py train-evaluate \
 
 Repeat `--test-dataset NAME=FOLDER` for every independent dataset. Each CSV must contain a `Label` or `Class` column; use `--label-column` when a dataset uses a different name. UNSW-NB15 files with numeric `label` values (0=benign, 1=attack) are handled explicitly; when `attack_cat` is present it is retained for per-category reporting and excluded from model features. Other datasets with numeric targets must be checked against their source documentation before evaluation. Feature columns are aligned to the training schema; absent target features become missing and are imputed by the training-fitted pipeline. Numeric features use median imputation; categorical fields use most-frequent imputation and one-hot encoding with unknown-category handling. Identifier columns such as `id`, IP addresses, and timestamps are excluded. This is a baseline harmonization strategy, not proof that semantically different features are equivalent. Confirm feature definitions/units before interpreting results.
 
-The report includes zero-shot and calibrated binary metrics, confusion matrices, per-attack-label counts, missed detections, per-category recall, feature-schema coverage, class-conditional score quantiles, and descriptive threshold operating points. It also emits explicit pass/fail results for recall, false-positive-rate, category, additional-dataset, and operational-readiness gates. Operational security/reliability remains failed until separately validated. The calibration set must be a distinct labelled capture; do not reuse it as a test set. A calibrated result is target-domain threshold adaptation, not zero-shot generalization. Attack labels are preserved for reporting while the model remains binary (Benign vs Attack). It does not provide reliable multiclass attack-family classification.
+The report includes zero-shot and calibrated binary metrics, confusion matrices, per-attack-label counts, missed detections, per-category recall, feature-schema coverage, class-conditional score quantiles, and descriptive threshold operating points. It also emits explicit pass/fail results for recall, false-positive-rate, category, additional-dataset, and operational-readiness gates. Operational security/reliability remains failed until separately validated in the intended deployment environment. The automated operational workflow currently covers synthetic offline CSV latency, load, concurrency, and malformed-input recovery only. CodeQL and dependency auditing are useful static checks, not proof of secure live ingestion, authentication, authorization, network isolation, alert delivery, secrets handling, sustained availability, or incident recovery. The calibration set must be a distinct labelled capture; do not reuse it as a test set. A calibrated result is target-domain threshold adaptation, not zero-shot generalization. Attack labels are preserved for reporting while the model remains binary (Benign vs Attack). It does not provide reliable multiclass attack-family classification.
 
 ## Model persistence and offline inference
 
