@@ -140,6 +140,7 @@ def load_capture(path: Path, max_rows: int) -> tuple[pd.DataFrame, pd.Series, pd
         raise ValueError(f"{path} has no Label column")
     labels = raw[label_column].astype("string").str.strip()
     X, y = _clean_capture(raw)
+    labels = labels.loc[y.index]
     if len(X) > max_rows:
         selected = X.sample(max_rows, random_state=RANDOM_STATE).index
         X, y, labels = X.loc[selected], y.loc[selected], labels.loc[selected]
@@ -262,7 +263,7 @@ def run_experiment(
     eligible_candidates = []
     for name in _candidate_models():
         imputer, model = fit_candidate(name, X_fit, y_fit)
-        validation_scores = model.predict_proba(imputer.transform(X_valid))[:, 1] if hasattr(model, "predict_proba") else model.predict_proba(imputer.transform(X_valid))[:, 1]
+        validation_scores = model.predict_proba(imputer.transform(X_valid))[:, 1]
         try:
             threshold, val_precision, val_recall = select_threshold(
                 y_valid, validation_scores, min_precision
