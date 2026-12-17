@@ -1,0 +1,69 @@
+name: Cross-dataset intrusion benchmark
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "release_pipeline.py"
+      - "tests/test_release_pipeline.py"
+      - ".github/workflows/cross-dataset-benchmark.yml"
+      - "RELEASE_READINESS.md"
+
+permissions:
+  contents: read
+
+jobs:
+  cross-dataset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install benchmark dependencies
+        run: python -m pip install --upgrade pip numpy pandas scikit-learn joblib
+      - name: Download CIC-IDS2017 training and capture holdout
+        run: |
+          set -euo pipefail
+          mkdir -p data/cicids2017_train data/cicids2017_holdout data/cicids2018_holdout reports
+          base="https://huggingface.co/datasets/c01dsnap/CIC-IDS2017/resolve/main"
+          curl -fL --retry 5 --retry-all-errors "$base/Tuesday-WorkingHours.pcap_ISCX.csv" -o data/cicids2017_train/tuesday.csv
+          curl -fL --retry 5 --retry-all-errors "$base/Wednesday-workingHours.pcap_ISCX.csv" -o data/cicids2017_train/wednesday.csv
+          curl -fL --retry 5 --retry-all-errors "$base/Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv" -o data/cicids2017_holdout/friday-ddos.csv
+      - name: Download CIC-IDS2018 independent capture from official CIC AWS bucket
+        run: |
+          set -euo pipefail
+          url="https://cse-cic-ids2018.s3.ca-central-1.amazonaws.com/Processed%20Traffic%20Data%20for%20ML%20Algorithms/Friday-16-02-2018_TrafficForML_CICFlowMeter.csv"
+          curl -fL --retry 5 --retry-all-errors "$url" -o data/cicids2018_holdout/friday-16-02-2018.csv
+          test -s data/cicids2018_holdout/friday-16-02-2018.csv
+      - name: Record dataset provenance and checksums
+        run: |
+          {
+            echo "CIC-IDS2017 source: https://huggingface.co/datasets/c01dsnap/CIC-IDS2017"
+            echo "CIC-IDS2018 official source: https://www.unb.ca/cic/datasets/ids-2018.html"
+            echo "CIC-IDS2018 AWS bucket: s3://cse-cic-ids2018/Processed Traffic Data for ML Algorithms/"
+            date -u +"Downloaded UTC: %Y-%m-%dT%H:%M:%SZ"
+            sha256sum data/cicids2017_train/*.csv data/cicids2017_holdout/*.csv data/cicids2018_holdout/*.csv
+          } > reports/dataset-provenance.txt
+      - name: Run release pipeline unit tests
+        run: python -m unittest discover -s tests -p "test_release_pipeline.py" -v
+      - name: Run independent cross-dataset benchmark
+        run: |
+          python release_pipeline.py train-evaluate \
+            --train-dir data/cicids2017_train \
+            --test-dataset CIC-IDS2017=data/cicids2017_holdout \
+            --test-dataset CIC-IDS2018=data/cicids2018_holdout \
+            --artifact artifacts/intrusion_model.joblib \
+            --report reports/cross-dataset-evaluation.json \
+            --threshold-beta 5
+      - name: Upload benchmark evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: intrusion-cross-dataset-benchmark
+          path: |
+            reports/
+            artifacts/intrusion_model.joblib
+          if-no-files-found: error
+          retention-days: 90
