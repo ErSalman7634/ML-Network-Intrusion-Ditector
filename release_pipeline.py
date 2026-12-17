@@ -130,7 +130,8 @@ def _clean_features(frame: pd.DataFrame):
         if non_missing and numeric_count / non_missing >= 0.95:
             X[column] = numeric.replace([np.inf, -np.inf], np.nan)
         else:
-            X[column] = original.astype(object).where(original.notna(), np.nan)
+            categorical_values = original.astype("string").astype(object)
+            X[column] = categorical_values.where(original.notna(), np.nan)
     return X
 
 
