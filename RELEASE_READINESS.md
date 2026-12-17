@@ -2,7 +2,7 @@
 
 ## Current release status
 
-**Not approved for production.** The detector is an offline research/academic prototype. The previously recorded CIC-IDS2018 transfer experiment achieved only 20.42% attack recall and missed 45,639 sampled attacks. This is a critical generalization failure. Do not deploy it to block traffic or make unattended security decisions.
+**Not approved for production.** The detector is an offline research/academic prototype. The latest zero-shot CIC-IDS2018 sample achieved 0% attack recall and missed all 57,311 sampled attacks at the training-derived threshold (ROC-AUC 94.81%). This is a critical cross-dataset operating-threshold/generalization failure. A separate target-domain calibration and untouched test capture are now automated, but calibrated performance has not yet passed release gates. Do not deploy it to block traffic or make unattended security decisions.
 
 ## Cross-dataset experiment
 
@@ -88,7 +88,7 @@ A high ROC-AUC does not compensate for poor recall at the deployed threshold. Pu
 
 ## Automated CIC-IDS2018 benchmark workflow
 
-The `.github/workflows/cross-dataset-benchmark.yml` workflow downloads two CIC-IDS2017 training captures and a separate CIC-IDS2017 holdout, then downloads a labelled CIC-IDS2018 capture from the official CIC AWS open-data bucket. It runs the release pipeline and uploads the JSON metrics, model artifact, source hashes, and download provenance as a GitHub Actions artifact. Trigger it from Actions → Cross-dataset intrusion benchmark → Run workflow, or through its pull-request path filter.
+The `.github/workflows/cross-dataset-benchmark.yml` workflow downloads two CIC-IDS2017 training captures and a separate CIC-IDS2017 holdout. It downloads a labelled CIC-IDS2018 calibration capture (Friday 16 February) and a distinct CIC-IDS2018 test capture (Wednesday 14 February) from the official CIC AWS open-data bucket. It reports zero-shot and target-calibrated results on the untouched test capture, then uploads the JSON metrics, model artifact, source hashes, and download provenance as a GitHub Actions artifact. Trigger it from Actions → Cross-dataset intrusion benchmark → Run workflow, or through its pull-request path filter.
 
 The CIC-IDS2018 CSV collection is approximately 6.4 GiB in total, so the workflow intentionally selects one documented daily capture rather than mirroring the entire dataset or placing datasets in Git history. The selected capture is a cross-dataset stress test, not full-dataset coverage. For full CIC-IDS2018 coverage, run the same pipeline against all processed daily CSV files on a machine with sufficient storage and time.
 
