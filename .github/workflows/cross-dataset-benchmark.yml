@@ -32,8 +32,10 @@ jobs:
           curl -fL --retry 5 --retry-all-errors "$base/Tuesday-WorkingHours.pcap_ISCX.csv" -o data/cicids2017_train/tuesday.csv
           curl -fL --retry 5 --retry-all-errors "$base/Wednesday-workingHours.pcap_ISCX.csv" -o data/cicids2017_train/wednesday.csv
           curl -fL --retry 5 --retry-all-errors "$base/Thursday-WorkingHours-Morning-WebAttacks.pcap_ISCX.csv" -o data/cicids2017_calibration/thursday-webattacks.csv
+          curl -fL --retry 5 --retry-all-errors "$base/Friday-WorkingHours-Morning.pcap_ISCX.csv" -o data/cicids2017_calibration/friday-morning.csv
           curl -fL --retry 5 --retry-all-errors "$base/Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv" -o data/cicids2017_holdout/friday-ddos.csv
           test -s data/cicids2017_calibration/thursday-webattacks.csv
+          test -s data/cicids2017_calibration/friday-morning.csv
       - name: Download separate CIC-IDS2018 training, calibration, and holdout captures
         run: |
           set -euo pipefail
@@ -61,6 +63,18 @@ jobs:
           for frame in (train, test):
               assert {"label", "attack_cat"}.issubset({str(c).casefold() for c in frame.columns})
           print(f"Verified pinned UNSW partitions: train={len(train)}, test={len(test)}")
+          from pathlib import Path
+          from sklearn.model_selection import train_test_split
+          source = pd.read_csv("data/unsw_nb15_train/UNSW_NB15_training-set.csv")
+          strata = source["attack_cat"].fillna("UNKNOWN").astype(str)
+          model_rows, calibration_rows = train_test_split(
+              source, test_size=0.20, random_state=42, stratify=strata
+          )
+          Path("data/unsw_nb15_train_model").mkdir(parents=True, exist_ok=True)
+          Path("data/unsw_nb15_calibration").mkdir(parents=True, exist_ok=True)
+          model_rows.to_csv("data/unsw_nb15_train_model/train.csv", index=False)
+          calibration_rows.to_csv("data/unsw_nb15_calibration/calibration.csv", index=False)
+          print(f"UNSW stratified train/calibration split: {len(model_rows)} / {len(calibration_rows)}")
           PY
       - name: Record dataset provenance and checksums
         run: |
@@ -74,7 +88,7 @@ jobs:
             echo "UNSW-NB15 official SharePoint link: https://unsw-my.sharepoint.com/:f:/g/personal/z5025758_ad_unsw_edu_au/EnuQZZn3XuNBjgfcUu4DIVMBLCHyoLHqOswirpOQifr1ag?e=gKWkLS"
             echo "UNSW-NB15 mirror commit: 6f5f54594dfc80c84264aec4c7cc3d9b162f1e2f"
             date -u +"Downloaded UTC: %Y-%m-%dT%H:%M:%SZ"
-            sha256sum data/cicids2017_train/*.csv data/cicids2017_calibration/*.csv data/cicids2017_holdout/*.csv data/cicids2018_train/*.csv data/cicids2018_calibration/*.csv data/cicids2018_holdout/*.csv data/unsw_nb15_train/*.csv data/unsw_nb15_test/*.csv
+            sha256sum data/cicids2017_train/*.csv data/cicids2017_calibration/*.csv data/cicids2017_holdout/*.csv data/cicids2018_train/*.csv data/cicids2018_calibration/*.csv data/cicids2018_holdout/*.csv data/unsw_nb15_train/*.csv data/unsw_nb15_train_model/*.csv data/unsw_nb15_calibration/*.csv data/unsw_nb15_test/*.csv
           } > reports/dataset-provenance.txt
       - name: Run release pipeline unit tests
         run: python -m unittest discover -s tests -p "test_release_pipeline.py" -v
@@ -111,7 +125,9 @@ jobs:
             --test-dataset UNSW-NB15=data/unsw_nb15_test \
             --artifact artifacts/unsw_nb15_model.joblib \
             --report reports/unsw-nb15-evaluation.json \
-            --threshold-beta 5
+            --calibration-dataset UNSW-NB15-calibration=data/unsw_nb15_calibration \
+            --threshold-beta 5 \
+            --balance-attack-categories
       - name: Upload benchmark evidence
         uses: actions/upload-artifact@v4
         with:
