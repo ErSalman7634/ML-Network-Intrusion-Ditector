@@ -52,9 +52,28 @@ def _extract(frame: pd.DataFrame, label_column: str | None = None):
     if label_col not in frame.columns:
         raise ValueError("CSV must contain Label/Class or pass --label-column.")
     raw_labels = frame.pop(label_col).astype("string").str.strip()
+    category_col = labels.get("attack_cat")
+    categories = None
+    if category_col is not None and category_col in frame.columns:
+        categories = frame.pop(category_col).astype("string").str.strip()
     valid = raw_labels.notna() & raw_labels.ne("")
     frame, raw_labels = frame.loc[valid], raw_labels.loc[valid]
-    y = (raw_labels.str.casefold() != "benign").astype("int8")
+    if categories is not None:
+        categories = categories.loc[valid]
+
+    numeric_labels = pd.to_numeric(raw_labels, errors="coerce")
+    numeric_values = set(numeric_labels.dropna().unique().tolist())
+    if numeric_values and numeric_values.issubset({0, 1}):
+        # UNSW-NB15 encodes the binary target as label=0/1 and keeps attack
+        # family names in attack_cat. Do not treat the string "0" as an attack.
+        y = numeric_labels.eq(1).astype("int8")
+        if categories is not None:
+            raw_labels = categories.where(y.eq(1), "BENIGN").fillna("UNKNOWN")
+        else:
+            raw_labels = y.map({0: "BENIGN", 1: "ATTACK"}).astype("string")
+    else:
+        y = (raw_labels.str.casefold() != "benign").astype("int8")
+
     drop = [c for c in frame.columns if c.casefold() in DROP_NAMES]
     X = frame.drop(columns=drop, errors="ignore").apply(pd.to_numeric, errors="coerce")
     X = X.replace([np.inf, -np.inf], np.nan)
