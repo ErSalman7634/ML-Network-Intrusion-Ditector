@@ -57,7 +57,7 @@ Recommended external validation sources:
 - UNSW-NB15: different collection environment and feature schema; map features deliberately and document excluded/incompatible fields.
 - CSE-CIC-IDS2018 / other independently collected flow datasets may be used as further stress tests where licensing and access permit.
 
-Do not combine rows from the same capture across train and test. Do not tune thresholds on any holdout dataset. Record exact source URLs, dataset versions, file hashes, sample counts, feature mappings, and sampling seeds with each benchmark. The current script samples up to 100,000 rows from each CSV; publish the sampling method and row counts.
+Do not combine rows from the same capture across train and test. Do not tune thresholds on any holdout dataset. Record exact source URLs, dataset versions, file hashes, sample counts, feature mappings, and sampling seeds with each benchmark. The pipeline streams each CSV in 25,000-row chunks and keeps a deterministic uniform random-key sample of up to 100,000 rows per file (seed 42), avoiding the bias of taking only the first rows. Individual CSV files up to 8 GiB are accepted. Each evaluation report records source/evaluated row counts and sampling method. The SHA-256 hashes of source files should be retained in the benchmark provenance artifact.
 
 ## Release gates (proposed minimums; not yet demonstrated)
 
@@ -84,3 +84,11 @@ Do not enable packet capture or automated blocking as part of this offline relea
 ## Benchmark interpretation
 
 A high ROC-AUC does not compensate for poor recall at the deployed threshold. Publish precision, recall, F1, false-positive rate, confusion matrix, per-family recall, confidence intervals, and missed-attack counts for each independent dataset. Never tune on the test set to meet the release gates.
+
+## Automated CIC-IDS2018 benchmark workflow
+
+The `.github/workflows/cross-dataset-benchmark.yml` workflow downloads two CIC-IDS2017 training captures and a separate CIC-IDS2017 holdout, then downloads a labelled CIC-IDS2018 capture from the official CIC AWS open-data bucket. It runs the release pipeline and uploads the JSON metrics, model artifact, source hashes, and download provenance as a GitHub Actions artifact. Trigger it from Actions → Cross-dataset intrusion benchmark → Run workflow, or through its pull-request path filter.
+
+The CIC-IDS2018 CSV collection is approximately 6.4 GiB in total, so the workflow intentionally selects one documented daily capture rather than mirroring the entire dataset or placing datasets in Git history. The selected capture is a cross-dataset stress test, not full-dataset coverage. For full CIC-IDS2018 coverage, run the same pipeline against all processed daily CSV files on a machine with sufficient storage and time.
+
+UNSW-NB15 is available from the official UNSW project page. Its official SharePoint distribution requires a separate download step; the benchmark should use the official training/testing CSV files and preserve their provenance. Do not substitute an unverified mirror and describe it as an official-source result.
