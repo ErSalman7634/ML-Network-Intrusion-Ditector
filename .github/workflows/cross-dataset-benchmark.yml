@@ -1,0 +1,142 @@
+name: Cross-dataset intrusion benchmark (schema intersection and FPR-constrained threshold)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "release_pipeline.py"
+      - "tests/test_release_pipeline.py"
+      - ".github/workflows/cross-dataset-benchmark.yml"
+      - "RELEASE_READINESS.md"
+
+permissions:
+  contents: read
+
+jobs:
+  cross-dataset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install benchmark dependencies
+        run: python -m pip install --upgrade pip numpy pandas scikit-learn joblib
+      - name: Download CIC-IDS2017 training and capture holdout
+        run: |
+          set -euo pipefail
+          mkdir -p data/cicids2017_train data/cicids2017_calibration data/cicids2017_holdout data/cicids2018_train data/cicids2018_calibration data/cicids2018_holdout data/unsw_nb15_train data/unsw_nb15_test reports
+          base="https://huggingface.co/datasets/c01dsnap/CIC-IDS2017/resolve/main"
+          curl -fL --retry 5 --retry-all-errors "$base/Tuesday-WorkingHours.pcap_ISCX.csv" -o data/cicids2017_train/tuesday.csv
+          curl -fL --retry 5 --retry-all-errors "$base/Wednesday-workingHours.pcap_ISCX.csv" -o data/cicids2017_train/wednesday.csv
+          curl -fL --retry 5 --retry-all-errors "$base/Thursday-WorkingHours-Morning-WebAttacks.pcap_ISCX.csv" -o data/cicids2017_calibration/thursday-webattacks.csv
+          curl -fL --retry 5 --retry-all-errors "$base/Friday-WorkingHours-Morning.pcap_ISCX.csv" -o data/cicids2017_calibration/friday-morning.csv
+          curl -fL --retry 5 --retry-all-errors "$base/Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv" -o data/cicids2017_holdout/friday-ddos.csv
+          test -s data/cicids2017_calibration/thursday-webattacks.csv
+          test -s data/cicids2017_calibration/friday-morning.csv
+      - name: Download separate CIC-IDS2018 training, calibration, and holdout captures
+        run: |
+          set -euo pipefail
+          base="https://cse-cic-ids2018.s3.ca-central-1.amazonaws.com/Processed%20Traffic%20Data%20for%20ML%20Algorithms"
+          curl -fL --retry 5 --retry-all-errors "$base/Thursday-15-02-2018_TrafficForML_CICFlowMeter.csv" -o data/cicids2018_train/thursday-15-02-2018.csv
+          curl -fL --retry 5 --retry-all-errors "$base/Friday-16-02-2018_TrafficForML_CICFlowMeter.csv" -o data/cicids2018_calibration/friday-16-02-2018.csv
+          curl -fL --retry 5 --retry-all-errors "$base/Wednesday-14-02-2018_TrafficForML_CICFlowMeter.csv" -o data/cicids2018_holdout/wednesday-14-02-2018.csv
+          test -s data/cicids2018_train/thursday-15-02-2018.csv
+          test -s data/cicids2018_calibration/friday-16-02-2018.csv
+          test -s data/cicids2018_holdout/wednesday-14-02-2018.csv
+      - name: Download pinned UNSW-NB15 mirror of official partitions
+        run: |
+          set -euo pipefail
+          base="https://huggingface.co/datasets/Mouwiya/UNSW-NB15-small/resolve/6f5f54594dfc80c84264aec4c7cc3d9b162f1e2f"
+          curl -fL --retry 5 --retry-all-errors "$base/UNSW_NB15_training-set.csv" -o data/unsw_nb15_train/UNSW_NB15_training-set.csv
+          curl -fL --retry 5 --retry-all-errors "$base/UNSW_NB15_testing-set.csv" -o data/unsw_nb15_test/UNSW_NB15_testing-set.csv
+          echo "bec7dd5ec88dc2a0ccc7a07879d338395ed7421750f675fd0339e07dfe0648fa  data/unsw_nb15_train/UNSW_NB15_training-set.csv" | sha256sum --check
+          echo "734fe6642edf758f7c94d7d9149426b49d202fe8e7bf0bef47392489c3c0a559  data/unsw_nb15_test/UNSW_NB15_testing-set.csv" | sha256sum --check
+          python - <<'PY'
+          import pandas as pd
+          train = pd.read_csv("data/unsw_nb15_train/UNSW_NB15_training-set.csv")
+          test = pd.read_csv("data/unsw_nb15_test/UNSW_NB15_testing-set.csv")
+          assert len(train) == 175341, f"Unexpected UNSW training rows: {len(train)}"
+          assert len(test) == 82332, f"Unexpected UNSW testing rows: {len(test)}"
+          for frame in (train, test):
+              assert {"label", "attack_cat"}.issubset({str(c).casefold() for c in frame.columns})
+          print(f"Verified pinned UNSW partitions: train={len(train)}, test={len(test)}")
+          from pathlib import Path
+          from sklearn.model_selection import train_test_split
+          source = pd.read_csv("data/unsw_nb15_train/UNSW_NB15_training-set.csv")
+          strata = source["attack_cat"].fillna("UNKNOWN").astype(str)
+          model_rows, calibration_rows = train_test_split(
+              source, test_size=0.20, random_state=42, stratify=strata
+          )
+          Path("data/unsw_nb15_train_model").mkdir(parents=True, exist_ok=True)
+          Path("data/unsw_nb15_calibration").mkdir(parents=True, exist_ok=True)
+          model_rows.to_csv("data/unsw_nb15_train_model/train.csv", index=False)
+          calibration_rows.to_csv("data/unsw_nb15_calibration/calibration.csv", index=False)
+          print(f"UNSW stratified train/calibration split: {len(model_rows)} / {len(calibration_rows)}")
+          PY
+      - name: Record dataset provenance and checksums
+        run: |
+          {
+            echo "CIC-IDS2017 source: https://huggingface.co/datasets/c01dsnap/CIC-IDS2017"
+            echo "CIC-IDS2018 official source: https://www.unb.ca/cic/datasets/ids-2018.html"
+            echo "CIC-IDS2018 separate training capture: Thursday-15-02-2018 (not used for calibration or final holdout)"
+            echo "CIC-IDS2018 AWS bucket: s3://cse-cic-ids2018/Processed Traffic Data for ML Algorithms/"
+            echo "UNSW-NB15 original source: https://research.unsw.edu.au/projects/unsw-nb15-dataset"
+            echo "UNSW-NB15 pinned public mirror: https://huggingface.co/datasets/Mouwiya/UNSW-NB15-small/tree/6f5f54594dfc80c84264aec4c7cc3d9b162f1e2f"
+            echo "UNSW-NB15 official SharePoint link: https://unsw-my.sharepoint.com/:f:/g/personal/z5025758_ad_unsw_edu_au/EnuQZZn3XuNBjgfcUu4DIVMBLCHyoLHqOswirpOQifr1ag?e=gKWkLS"
+            echo "UNSW-NB15 mirror commit: 6f5f54594dfc80c84264aec4c7cc3d9b162f1e2f"
+            date -u +"Downloaded UTC: %Y-%m-%dT%H:%M:%SZ"
+            sha256sum data/cicids2017_train/*.csv data/cicids2017_calibration/*.csv data/cicids2017_holdout/*.csv data/cicids2018_train/*.csv data/cicids2018_calibration/*.csv data/cicids2018_holdout/*.csv data/unsw_nb15_train/*.csv data/unsw_nb15_train_model/*.csv data/unsw_nb15_calibration/*.csv data/unsw_nb15_test/*.csv
+          } > reports/dataset-provenance.txt
+      - name: Run release pipeline unit tests
+        run: python -m unittest discover -s tests -p "test_release_pipeline.py" -v
+      - name: Run CIC-IDS2017-only baseline
+        run: |
+          python release_pipeline.py train-evaluate \
+            --train-dir data/cicids2017_train \
+            --test-dataset CIC-IDS2017=data/cicids2017_holdout \
+            --test-dataset CIC-IDS2018=data/cicids2018_holdout \
+            --artifact artifacts/cic17-only-baseline.joblib \
+            --report reports/cic17-only-baseline.json \
+            --threshold-beta 5
+      - name: Build mixed CIC-IDS2017 plus CIC-IDS2018 training set
+        run: |
+          set -euo pipefail
+          mkdir -p data/mixed_cic_train
+          cp data/cicids2017_train/*.csv data/mixed_cic_train/
+          cp data/cicids2018_train/*.csv data/mixed_cic_train/
+      - name: Evaluate mixed-dataset model on untouched captures
+        run: |
+          python release_pipeline.py train-evaluate \
+            --train-dir data/mixed_cic_train \
+            --test-dataset CIC-IDS2017=data/cicids2017_holdout \
+            --test-dataset CIC-IDS2018=data/cicids2018_holdout \
+            --calibration-dataset CIC-IDS2017-calibration=data/cicids2017_calibration \
+            --calibration-dataset CIC-IDS2018-calibration=data/cicids2018_calibration \
+            --artifact artifacts/mixed_cic17_cic18_model.joblib \
+            --report reports/mixed-cic17-cic18-evaluation.json \
+            --threshold-beta 5
+      - name: Run separate UNSW-NB15 official train/test benchmark
+        run: |
+          # Train only on the 80% model partition. The 20% calibration partition
+          # must not be present in the model-fit directory.
+          test ! -e data/unsw_nb15_train_model/calibration.csv
+          python release_pipeline.py train-evaluate \
+            --train-dir data/unsw_nb15_train_model \
+            --test-dataset UNSW-NB15=data/unsw_nb15_test \
+            --artifact artifacts/unsw_nb15_model.joblib \
+            --report reports/unsw-nb15-evaluation.json \
+            --calibration-dataset UNSW-NB15-calibration=data/unsw_nb15_calibration \
+            --threshold-beta 5 \
+            --balance-attack-categories
+      - name: Upload benchmark evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: intrusion-cross-dataset-benchmark
+          path: |
+            reports/
+            artifacts/*.joblib
+          if-no-files-found: error
+          retention-days: 90
