@@ -380,7 +380,7 @@ def train_and_evaluate(args):
         "threshold": threshold,
         "metadata": {
             "format_version": 1,
-            "training_dataset": "CIC-IDS2017 (user-supplied capture files)",
+            "training_dataset": str(Path(args.train_dir)),
             "threshold_beta": args.threshold_beta,
             "random_state": RANDOM_STATE,
             "trained_utc_epoch": int(time.time()),
