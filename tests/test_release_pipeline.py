@@ -117,6 +117,26 @@ class ReleasePipelineTests(unittest.TestCase):
             self.assertEqual(len(pd.read_csv(output)), 2)
             self.assertTrue(alerts.is_file())
 
+            # Inference must stream every row, even when training/evaluation sampling
+            # is deliberately reduced to a tiny number for this regression test.
+            large_input = root / "large-unlabelled.csv"
+            pd.DataFrame({
+                "Flow Duration": list(range(17)),
+                "Total Fwd Packets": [i % 7 for i in range(17)],
+            }).to_csv(large_input, index=False)
+            full_output = root / "full-predictions.csv"
+            with patch("release_pipeline.MAX_ROWS_PER_FILE", 3), patch(
+                "release_pipeline.CSV_CHUNK_ROWS", 4
+            ):
+                infer(SimpleNamespace(
+                    artifact=artifact,
+                    input=large_input,
+                    output=full_output,
+                    alerts_jsonl=None,
+                    label_column=None,
+                ))
+            self.assertEqual(len(pd.read_csv(full_output)), 17)
+
     def test_large_csv_uses_deterministic_uniform_sample(self):
         from release_pipeline import _read_csv
         with tempfile.TemporaryDirectory() as directory:
