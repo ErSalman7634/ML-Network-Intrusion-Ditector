@@ -48,6 +48,16 @@ jobs:
           curl -fL --retry 5 --retry-all-errors "$base?UniqueId=2a810f6a-cc3d-4d98-909e-37489d8daf98" -o data/unsw_nb15_test/UNSW_NB15_testing-set.csv
           test -s data/unsw_nb15_train/UNSW_NB15_training-set.csv
           test -s data/unsw_nb15_test/UNSW_NB15_testing-set.csv
+          python - <<'PY'
+          import pandas as pd
+          train = pd.read_csv("data/unsw_nb15_train/UNSW_NB15_training-set.csv")
+          test = pd.read_csv("data/unsw_nb15_test/UNSW_NB15_testing-set.csv")
+          assert len(train) == 175341, f"Unexpected UNSW training rows: {len(train)}"
+          assert len(test) == 82332, f"Unexpected UNSW testing rows: {len(test)}"
+          for frame in (train, test):
+              assert {"label", "attack_cat"}.issubset({str(c).casefold() for c in frame.columns})
+          print(f"Verified official UNSW partitions: train={len(train)}, test={len(test)}")
+          PY
       - name: Record dataset provenance and checksums
         run: |
           {
