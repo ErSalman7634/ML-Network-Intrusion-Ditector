@@ -1,5 +1,7 @@
 import json
 import tempfile
+
+import numpy as np
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
