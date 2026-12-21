@@ -5,6 +5,8 @@ on:
   pull_request:
     paths:
       - "release_pipeline.py"
+      - "scripts/compare_models.py"
+      - "tests/test_model_comparison.py"
       - "tests/test_release_pipeline.py"
       - ".github/workflows/cross-dataset-benchmark.yml"
       - "RELEASE_READINESS.md"
@@ -90,8 +92,10 @@ jobs:
             date -u +"Downloaded UTC: %Y-%m-%dT%H:%M:%SZ"
             sha256sum data/cicids2017_train/*.csv data/cicids2017_calibration/*.csv data/cicids2017_holdout/*.csv data/cicids2018_train/*.csv data/cicids2018_calibration/*.csv data/cicids2018_holdout/*.csv data/unsw_nb15_train/*.csv data/unsw_nb15_train_model/*.csv data/unsw_nb15_calibration/*.csv data/unsw_nb15_test/*.csv
           } > reports/dataset-provenance.txt
-      - name: Run release pipeline unit tests
-        run: python -m unittest discover -s tests -p "test_release_pipeline.py" -v
+      - name: Run release pipeline and estimator comparison unit tests
+        run: |
+          python -m unittest discover -s tests -p "test_release_pipeline.py" -v
+          python -m unittest discover -s tests -p "test_model_comparison.py" -v
       - name: Run CIC-IDS2017-only baseline
         run: |
           python release_pipeline.py train-evaluate \
@@ -118,6 +122,16 @@ jobs:
             --artifact artifacts/mixed_cic17_cic18_model.joblib \
             --report reports/mixed-cic17-cic18-evaluation.json \
             --threshold-beta 5
+      - name: Compare Random Forest and Extra Trees with domain-specific calibration
+        run: |
+          python scripts/compare_models.py \
+            --train-dir data/mixed_cic_train \
+            --calibration-dataset CIC-IDS2017=data/cicids2017_calibration \
+            --calibration-dataset CIC-IDS2018=data/cicids2018_calibration \
+            --test-dataset CIC-IDS2017=data/cicids2017_holdout \
+            --test-dataset CIC-IDS2018=data/cicids2018_holdout \
+            --output-dir artifacts/model-comparison \
+            --report reports/model-comparison.json
       - name: Run separate UNSW-NB15 official train/test benchmark
         run: |
           # Train only on the 80% model partition. The 20% calibration partition
