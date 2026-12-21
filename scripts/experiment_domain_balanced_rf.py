@@ -77,7 +77,7 @@ def capture_balanced_weights(domains, labels) -> np.ndarray:
     if len(domains) != len(labels) or len(labels) == 0:
         raise ValueError("Capture IDs and labels must be non-empty and aligned.")
     unique_domains = sorted(domains.unique())
-    weights = np.zeros(len(labels), dtype="float64")
+    weights = pd.Series(np.zeros(len(labels), dtype="float64"))
     for domain in unique_domains:
         domain_mask = domains.eq(domain)
         present_classes = sorted(labels[domain_mask].unique())
